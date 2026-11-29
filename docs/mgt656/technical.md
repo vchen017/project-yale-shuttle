@@ -66,9 +66,17 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   22-case set and its tests, [#39](https://github.com/vchen017/project-yale-shuttle/issues/39)).
 - **See it working:** any pull request's Checks tab runs the set with the LLM
   mocked; `evaluate_assistant` runs it against the real model.
-- **Latest score:** not yet run against the real model. The key isn't in
-  anyone's local environment yet; the first run (and each run after a prompt or
-  model change) gets recorded here with its date, the model
+- **Latest score** (Nov 29, 2026, `openai/gpt-4o-mini`, the site's model):
+  - one-shot (`evaluate_assistant`): **12 of 22**;
+  - agent with tools (`evaluate_assistant --agent`): **16 of 22**.
+
+  Both misses are the same two ways. The model stays quiet when a rider should
+  be told (a bus after the deadline, or five minutes before it), and it
+  notifies riders who have an hour or more to spare. Its messages write times
+  like "09:32", not "9:32 AM" ([#158](https://github.com/vchen017/project-yale-shuttle/issues/158)).
+  In the agent run, two answers also put the alert after the time the rider
+  needs to be there, and our check counted them as "don't notify". Each run
+  after a prompt or model change gets recorded here with its date, the model
   (`OPENROUTER_MODEL`) and the score.
 
 ### 3. Scheduled jobs (Backend)
