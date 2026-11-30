@@ -47,6 +47,8 @@ the rest of the AI notification flow
   ([#132](https://github.com/vchen017/project-yale-shuttle/pull/132),
   [#134](https://github.com/vchen017/project-yale-shuttle/pull/134)), jobs that
   start on time ([#130](https://github.com/vchen017/project-yale-shuttle/pull/130)),
+  the step-free filter and the accessible van
+  ([#208](https://github.com/vchen017/project-yale-shuttle/pull/208)),
   `technical.md` ([#143](https://github.com/vchen017/project-yale-shuttle/pull/143)),
   and four audit fixes
   ([#135](https://github.com/vchen017/project-yale-shuttle/pull/135) to
