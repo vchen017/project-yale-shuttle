@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_safe
 
+from accessibility import services as accessibility
 from places import services as saved_places
 
 from . import answer as trip_answer
@@ -57,13 +58,16 @@ def stop(request, stop_id):
     except FeedUnavailable:
         return _feed_down(request)
 
+    # Step-free only (#15): the rider's saved choice, with the van to book.
+    step_free = accessibility.step_free(board) if accessibility.wanted(request) else None
     return render(
         request,
         "transit/stop.html",
         {
             "stop": by_id[stop_id],
             "destination": destination,
-            "board": board,
+            "board": step_free.board if step_free else board,
+            "step_free": step_free,
             "updated_at": timezone.now(),
             # The search to change the trip starts out filled in with this one.
             "search_from": by_id[stop_id],
@@ -179,5 +183,8 @@ def _place(request, end, choices):
 
 
 def _feed_down(request):
-    """The feed is down: say so instead of failing (story #5)."""
-    return render(request, "transit/feed_down.html", status=503)
+    """The feed is down: say so instead of failing (story #5). A rider with
+    the step-free filter on still sees the accessible van (#15), which
+    doesn't depend on the feed."""
+    vans = accessibility.shown_vans() if accessibility.wanted(request) else []
+    return render(request, "transit/feed_down.html", {"vans": vans}, status=503)

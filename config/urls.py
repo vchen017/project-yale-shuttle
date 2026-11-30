@@ -16,4 +16,5 @@ urlpatterns = [
     path("", include("places.urls")),
     path("", include("calendars.urls")),
     path("", include("sharing.urls")),
+    path("", include("accessibility.urls")),
 ]

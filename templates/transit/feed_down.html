@@ -14,6 +14,10 @@
     <a class="btn btn-primary" href="{{ request.get_full_path }}">
       <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Try again
     </a>
+    {% if vans %}
+      <p class="mt-4 mb-2">Need step-free travel? The accessible van doesn't depend on this feed.</p>
+      {% include "accessibility/_vans.html" %}
+    {% endif %}
   </div>
 </div>
 {% endblock %}

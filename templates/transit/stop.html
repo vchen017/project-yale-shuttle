@@ -8,8 +8,27 @@
       {% if destination %}To {{ destination.name }} · {% endif %}As of {{ updated_at|date:"g:i A" }}
       · <a href="{{ request.get_full_path }}">Refresh</a>
     </p>
+    <div class="mb-3">{% include "accessibility/_toggle.html" %}</div>
 
-    {% include "transit/_board.html" %}
+    {% if step_free and board.running and not step_free.anything_marked %}
+      <div class="alert alert-warning" role="status">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>We haven't been told yet which routes or buses are step-free, so we can't show any. The accessible van below goes door to door.
+      </div>
+    {% elif step_free and board.running and not board.rows and step_free.hidden %}
+      <div class="alert alert-info" role="status">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>No step-free bus is on the way{% if destination %} from {{ stop.name }} to {{ destination.name }}{% else %} to {{ stop.name }}{% endif %} right now. The accessible van below goes door to door.
+      </div>
+    {% else %}
+      {% include "transit/_board.html" %}
+      {% if step_free.hidden %}
+        <p class="small text-body-secondary mt-2">
+          <i class="bi bi-funnel me-1" aria-hidden="true"></i>Hiding {{ step_free.hidden }} route{{ step_free.hidden|pluralize }} with no step-free bus on the way.
+        </p>
+      {% endif %}
+    {% endif %}
+    {% if step_free %}
+      <div class="mt-3">{% include "accessibility/_vans.html" with vans=step_free.vans %}</div>
+    {% endif %}
   </div>
   <div class="col-lg-4 order-lg-1">
     <h2 class="h6 text-body-secondary text-uppercase mb-2">Change trip</h2>

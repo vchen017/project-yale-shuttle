@@ -39,6 +39,11 @@ class Row:
     label: str
     color: str  # six hex digits, already checked by network()
     official: list = field(default_factory=list)  # minutes, soonest first
+    # The feed's name for the bus behind each official time ("#301"), in the
+    # same order; "" when the feed didn't name it. Bus names are the vehicle
+    # numbers and stay put, while the feed's bus ids change through the day,
+    # so the step-free filter (#15) goes by name.
+    bus_names: list = field(default_factory=list)
     # True when the bus positions suggest this route has left its official
     # path (detours.detect, #55). A badge, never a verdict: the feed's path
     # can be stale (#54).
@@ -52,6 +57,12 @@ class Row:
     # that bus, as the recorded history teaches for this route (#155). Empty
     # without a fit; trip plans read it, the board doesn't show it.
     cushions: dict = field(default_factory=dict)
+    # Set only by the step-free filter (#15, accessibility.services): "route"
+    # when every bus on the route is step-free, "bus" when only the times
+    # left in the row are; and True when our prediction was for an earlier
+    # bus the filter took out, so the row shows why it has none.
+    step_free: str = ""
+    ours_for_other_bus: bool = False
 
     @property
     def text_color(self):
@@ -142,10 +153,12 @@ def next_buses(stop_id, destination_id=None):
         detoured = set()  # the board still shows; the badge may just be missing
 
     minutes = defaultdict(list)
+    names = defaultdict(list)  # route id -> bus names, in the same order as minutes
     soonest_bus = {}  # route id -> bus id of its soonest arrival
     for arrival in downtowner.etas(stop_id):  # soonest first
         if arrival["minutes"] >= 0:
             minutes[arrival["route_id"]].append(arrival["minutes"])
+            names[arrival["route_id"]].append(arrival["bus_name"])
             soonest_bus.setdefault(arrival["route_id"], arrival["bus_id"])
     ages = bus_ages()
     # One read of every walked route's newest stop list for all the rows'
@@ -173,7 +186,8 @@ def next_buses(stop_id, destination_id=None):
                 name=route["name"],
                 label=route["label"],
                 color=route["color"],
-                official=sorted(minutes[route["id"]]),
+                official=minutes[route["id"]],  # already soonest first, like etas()
+                bus_names=names[route["id"]],
                 detoured=route["id"] in detoured,
                 ours=None if ours is None or too_old else round(ours),
                 last_seen=int(age // 60) if age is not None and age > STALE_AFTER_MINUTES * 60 else None,

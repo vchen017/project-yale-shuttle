@@ -1,0 +1,35 @@
+{# The accessible vans riders can book (#15), each with how to book it. #}
+{% for van in vans %}
+  <div class="card mb-3 accessible-van">
+    <div class="card-body">
+      <h2 class="h5 card-title"><i class="bi bi-person-wheelchair me-1" aria-hidden="true"></i>{{ van.name }}</h2>
+      <p class="card-text">{{ van.summary|linebreaksbr }}</p>
+      {% if van.booking_steps %}
+        <h3 class="h6 mb-1">How to book</h3>
+        <ol class="mb-3 ps-3">
+          {% for step in van.booking_steps %}<li>{{ step|urlize }}</li>{% endfor %}
+        </ol>
+      {% endif %}
+      {% if van.hour_lines %}
+        <h3 class="h6 mb-1">Hours</h3>
+        <ul class="list-unstyled small mb-3">
+          {% for line in van.hour_lines %}<li>{{ line }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      <div class="d-flex flex-wrap gap-2">
+        {% if van.phone %}
+          <a class="btn btn-primary btn-sm" href="tel:{{ van.phone_link }}"><i class="bi bi-telephone me-1" aria-hidden="true"></i>Call {{ van.phone }}</a>
+        {% endif %}
+        {% if van.app_store_url %}
+          <a class="btn btn-outline-primary btn-sm" href="{{ van.app_store_url }}" rel="noopener" target="_blank"><i class="bi bi-apple me-1" aria-hidden="true"></i>App Store</a>
+        {% endif %}
+        {% if van.play_store_url %}
+          <a class="btn btn-outline-primary btn-sm" href="{{ van.play_store_url }}" rel="noopener" target="_blank"><i class="bi bi-google-play me-1" aria-hidden="true"></i>Google Play</a>
+        {% endif %}
+        {% if van.info_url %}
+          <a class="btn btn-link btn-sm" href="{{ van.info_url }}" rel="noopener" target="_blank">More about it</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+{% endfor %}
