@@ -1176,8 +1176,14 @@ class CalibrationTests(TestCase):
             for hour in (8, 9, 10, 11, 12, 13, 14):  # seven approaches a day
                 add_eta_poll(eastern(day, hour), bus_id=9, eta_minutes=12)
                 add_eta_poll(eastern(day, hour, 9), bus_id=9, eta_minutes=4)  # arrives :13
-        stdout = StringIO()
-        call_command("fit_calibration", stdout=stdout)
+        # The fit's window is the last HISTORY_DAYS from wall-clock now, so the
+        # clock is pinned just after the data: unpinned, the window's edge slid
+        # over Nov 2 as real time passed, the fit lost its route-1 rows and the
+        # overall median depended on the minute the test ran (2026-11-30).
+        fixed_now = eastern(dt.date(2026, 11, 5), 12)
+        with mock.patch.object(timezone, "now", return_value=fixed_now):
+            stdout = StringIO()
+            call_command("fit_calibration", stdout=stdout)
         rows = {(row.route_id, row.bucket): row.delta_minutes for row in Calibration.objects.all()}
         self.assertEqual(
             rows,
@@ -1195,7 +1201,8 @@ class CalibrationTests(TestCase):
         # Nor later: no arrival cushion either (#174).
         self.assertEqual({row.arrival_cushion_minutes for row in Calibration.objects.all()}, {0.0})
         self.assertIn("overall arrival cushion 0.0 min", stdout.getvalue())
-        call_command("fit_calibration", stdout=StringIO())
+        with mock.patch.object(timezone, "now", return_value=fixed_now):
+            call_command("fit_calibration", stdout=StringIO())
         self.assertEqual(Calibration.objects.count(), 5)  # a rerun replaces, never duplicates
 
     def test_the_fit_command_on_an_empty_history_stores_nothing(self):
@@ -1560,7 +1567,12 @@ class EvaluatePredictionsCommandTests(TestCase):
     def test_it_prints_ours_next_to_the_official_eta(self):
         seed_history()
         out = StringIO()
-        call_command("evaluate_predictions", "--stride", "1", stdout=out)
+        # evaluate's window is the last HISTORY_DAYS from wall-clock now, so the
+        # clock is pinned just after the seeded days (Nov 4-9): unpinned, the
+        # window's edge reaches them in December and the command would find
+        # nothing to score.
+        with mock.patch.object(timezone, "now", return_value=eastern(dt.date(2026, 11, 10), 12)):
+            call_command("evaluate_predictions", "--stride", "1", stdout=out)
         printed = out.getvalue()
         self.assertIn("Held out", printed)
         self.assertIn("our prediction:", printed)
