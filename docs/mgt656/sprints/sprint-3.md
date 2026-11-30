@@ -54,12 +54,13 @@ the rest of the AI notification flow
 
 ## What works on staging and production
 
-As of Nov 25, production serves `688908a`, promoted through the promote
-workflow ([run](https://github.com/vchen017/project-yale-shuttle/actions/runs/45653483491)),
-and staging tracks `main`, one footnote ahead:
+As of Nov 30, production serves `05f030b` — the same commit staging runs —
+promoted through the promote workflow
+([run](https://github.com/vchen017/project-yale-shuttle/actions/runs/46493949718)):
 everything from Sprint 2, plus connecting a calendar, the when-to-leave
 calendar with each trip's map and the live next trip, asking the trip agent
-about a trip, detour badges and shared live trips. The rider grader account
+about a trip, detour badges, shared live trips, and the step-free filter
+with the accessible van. The rider grader account
 has a demo calendar, so its when-to-leave page always has trips to show.
 
 ## Working with our agents
