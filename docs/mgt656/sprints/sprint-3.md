@@ -56,8 +56,8 @@ the rest of the AI notification flow
 
 ## What works on staging and production
 
-As of Nov 30, production serves `05f030b` — the same commit staging runs —
-promoted through the promote workflow
+As of Nov 30, production runs the same code as staging, promoted through
+the promote workflow
 ([run](https://github.com/vchen017/project-yale-shuttle/actions/runs/46493949718)):
 everything from Sprint 2, plus connecting a calendar, the when-to-leave
 calendar with each trip's map and the live next trip, asking the trip agent
