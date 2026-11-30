@@ -156,6 +156,28 @@ class WatchData(DataSource):
         cushion = self.corrections.cushion(trip.route_id, countdown)
         return plans.spare_minutes(cushion, minutes, trip.walking_minutes)
 
+    def following_minutes(self, trip):
+        """Minutes until the route's bus after the one predicted_minutes
+        picked, so the agent's rule for riders with an hour or more to spare
+        can tell their last good bus (#203). The feed's next countdown after
+        that bus's, corrected as ours is; or, when the feed lists no later
+        bus — a route one bus runs, like weekend daytime Blue, or the feed
+        down — that bus's time plus the usual gap after a bus at this stop
+        in the recorded history. None when neither can tell."""
+        minutes, countdown = self._ours(trip)
+        if minutes is None:
+            return None
+        try:
+            countdowns = self._countdowns(trip)
+        except FeedUnavailable:
+            countdowns = []
+        later = [other for other in countdowns if countdown is not None and other > countdown]
+        if later:
+            # Never sooner than the bus it follows, whatever the two estimates say.
+            return max(round(self.corrections.correct(trip.route_id, later[0])), minutes)
+        gap = self.history.minutes_after(trip.route_id, trip.stop_id, self.now + dt.timedelta(minutes=minutes))
+        return None if gap is None else minutes + round(gap)
+
     def _ours(self, trip):
         """(minutes, countdown) for the route's soonest catchable bus, timed
         the way the page times it (#153). The countdown is the feed's for the

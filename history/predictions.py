@@ -350,6 +350,19 @@ class HistoryPredictor:
         last_arrival = _last_arrival_before(self._arrivals[pair], now)
         return _predict_history(self._profiles[pair], now, last_arrival)
 
+    def minutes_after(self, route_id, stop_id, arrival):
+        """The usual minutes from a bus reaching the stop at `arrival` to the
+        route's next one: the recorded gaps between buses there on that day
+        type, read as the conditioned wait with no time elapsed. The trip
+        watch asks it when the feed lists no later bus, as on a route one
+        bus runs, like weekend daytime Blue (#203). None when history has
+        too few gaps, the pair wasn't loaded, or the route no longer serves
+        the stop."""
+        pair = (route_id, stop_id)
+        if pair not in self._profiles or not _stop_is_served(route_id, stop_id, self._served):
+            return None
+        return _conditioned_wait(self._profiles[pair].residuals, arrival, arrival)
+
 
 def _fused_countdown(route_id, countdown, corrections):
     """The live answer (#117): the countdown, plus the history's correction

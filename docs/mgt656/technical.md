@@ -80,7 +80,12 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   minutes from the bus to the deadline, worked out in code, with numbers for when
   to notify, and asks for "9:32 AM". The rider-with-room-to-spare rule is also
   held in code, as the leave-by rule already was, because the model kept
-  ignoring it. The one agent miss is a late bus where the model put its alert
+  ignoring it. An hour to spare only counts as plenty when the bus after this
+  one would still get the rider there: weekend daytime Blue runs one bus about
+  once an hour, so there the bus an hour early is often the last good one. The
+  tools tell the model when the next bus comes, from the feed or, when it
+  lists no later bus, from the recorded gaps between buses
+  ([#203](https://github.com/vchen017/project-yale-shuttle/issues/203)). The one agent miss is a late bus where the model put its alert
   after the rider's deadline, which our check refuses.
   **Read these with care:** the prompt was tuned while looking at these same 22
   cases, so the score is optimistic. The real test is the recorded trips from

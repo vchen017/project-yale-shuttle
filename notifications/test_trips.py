@@ -385,6 +385,56 @@ class WatchTests(TestCase):
         with mock.patch.object(trips.downtowner, "etas", return_value=buses[:1]):
             self.assertEqual(trips._request(trip, data), (None, None))  # no bus they can make, and no history
 
+    def test_the_bus_after_this_one_comes_from_the_feed_or_the_usual_gap(self, network, plan_event, webpush):
+        """#203: the agent's rule for riders with an hour or more to spare
+        needs the bus after theirs. The feed's next countdown when it lists
+        one; on a route one bus runs, like weekend daytime Blue, the feed
+        lists just the one, and history's usual gap after a bus answers."""
+        request = trips.TripRequest(route="Blue", stop="Grove St", needed_at=START + dt.timedelta(minutes=80),
+                                    walking_minutes=WALK, route_id=1, stop_id=10)
+        history = mock.Mock()
+        history.minutes.return_value = 12
+        history.minutes_after.return_value = 58.6
+        data = trips.WatchData(history, {}, START)
+        two = [{"route_id": 1, "bus_id": 7, "bus_name": "#7", "minutes": 12},
+               {"route_id": 1, "bus_id": 8, "bus_name": "#8", "minutes": 40}]
+        with mock.patch.object(trips.downtowner, "etas", return_value=two):
+            self.assertEqual(data.following_minutes(request), 40)
+        with mock.patch.object(trips.downtowner, "etas", return_value=two[:1]):
+            self.assertEqual(data.following_minutes(request), 12 + 59)
+        history.minutes_after.assert_called_with(1, 10, START + dt.timedelta(minutes=12))
+        with mock.patch.object(trips.downtowner, "etas", side_effect=FeedUnavailable("down")):
+            self.assertEqual(data.following_minutes(request), 12 + 59)  # history's 12, then its gap
+        history.minutes_after.return_value = None
+        with mock.patch.object(trips.downtowner, "etas", return_value=two[:1]):
+            self.assertIsNone(data.following_minutes(request))  # nobody can tell
+        history.minutes.return_value = None
+        with mock.patch.object(trips.downtowner, "etas", return_value=[]):
+            self.assertIsNone(data.following_minutes(request))  # no bus at all
+
+    def test_the_real_agent_alerts_for_the_last_good_bus_an_hour_early(self, network, plan_event, webpush):
+        """#203, end to end with only the LLM mocked: a class in 75 minutes, a
+        bus in 10, so 65 minutes to spare. The feed lists only that bus. When
+        history says the next comes an hour after it, 5 minutes before the
+        class, this is the last good bus and the model's yes stands. When the
+        next comes 20 minutes after, there's still time for it: held back."""
+        self.lecture(minutes_away=75)
+        bus = Bus(self.clock, arrives=START + dt.timedelta(minutes=10))
+        answer = json.dumps({"notify": True, "notify_at": START.isoformat(),
+                             "message": "Blue reaches Grove St at 9:55 AM, the last bus in time. Leave by 9:50 AM."})
+        look = {"content": None, "tool_calls": [
+            {"id": "call-1", "type": "function", "function": {"name": "get_our_prediction", "arguments": "{}"}}
+        ]}
+        for gap, alerted in ((60, True), (20, False)):
+            with self.subTest(gap=gap):
+                loaded = trips.load_trips(START)
+                data = trips.watch_data(loaded, START)
+                with mock.patch.object(trips.downtowner, "etas", side_effect=bus.etas), \
+                     mock.patch.object(data.history, "minutes_after", return_value=gap), \
+                     mock.patch("assistant.openrouter.chat_message", side_effect=[look, {"content": answer}]):
+                    self.assertEqual(trips.check(loaded, START, data), 1)
+                self.assertEqual(loaded[0].decision is not None, alerted)
+
     def test_routes_are_compared_by_the_countdown_where_the_feed_has_one(self, network, plan_event, webpush):
         """Blue and Red both link the stop to the event. The feed sees Red's
         bus 6 minutes out and no Blue bus, whose usual wait is 10 minutes. Red

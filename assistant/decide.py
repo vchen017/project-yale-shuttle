@@ -33,6 +33,7 @@ class Trip:
     walking_minutes: int  # walk to the stop
     official_arrival: datetime | None  # the Downtowner's ETA for the next bus, or None when the feed is down
     predicted_arrival: datetime | None = None  # ours, or None when we have none
+    following_arrival: datetime | None = None  # the route's bus after this one, or None when we can't tell (#203)
 
 
 @dataclass(frozen=True)
@@ -54,17 +55,21 @@ def leave_by(trip):
 
 PLENTY_OF_ROOM = 60  # minutes from the bus to the deadline at which a rider doesn't need telling (#201)
 PREDICTION_LATER = 10  # unless our prediction says the bus is this many minutes later than the official time
+LITTLE_ROOM = 15  # minutes from a bus to the deadline under which it leaves the rider little or no room
 
 
-def plenty_of_room(needed_at, official, predicted):
-    """A rider with an hour or more to spare, whose bus isn't running far later than the feed says. Held in
-    code like leave_by: a small model ignored the rule in the prompt and alerted riders with hours to spare
-    (#201). With no arrival time, False."""
+def plenty_of_room(needed_at, official, predicted, following=None):
+    """A rider with an hour or more to spare, whose bus isn't running far later than the feed says, and
+    who could still take the bus after it. Held in code like leave_by: a small model ignored the rule in
+    the prompt and alerted riders with hours to spare (#201). But where the bus after this one leaves
+    little or no room, this is the rider's last good bus, an hour early or not: weekend daytime Blue runs
+    one bus about once an hour (#203). With no arrival time, False; with no `following`, the hour rules."""
     arrival = predicted or official
     if arrival is None or (needed_at - arrival).total_seconds() / 60 < PLENTY_OF_ROOM:
         return False
     late = predicted and official and (predicted - official).total_seconds() / 60 >= PREDICTION_LATER
-    return not late
+    last_good_bus = following is not None and (needed_at - following).total_seconds() / 60 < LITTLE_ROOM
+    return not (late or last_good_bus)
 
 
 def room_minutes(trip):
@@ -95,7 +100,9 @@ one, otherwise the official one.
     A bus after the deadline always gets a notification, even if the rider can't make it:
     they need to know.
   - 60 minutes or more: don't notify, unless our prediction is 10 or more minutes later than
-    the official time. They have plenty of room.
+    the official time. They have plenty of room, with one exception: when you're told the bus
+    after this one leaves under 15 minutes, or comes after the deadline, this bus is the last
+    one that gets them there, so notify.
   - In between: your judgment. Notify when our prediction is meaningfully later than the
     official time, or it's very crowded and they're tight. Otherwise stay quiet.
 
@@ -115,8 +122,9 @@ You decide whether and when to notify a Yale shuttle rider about an upcoming tri
 You get the route, the stop, the time the rider needs to be there, how many
 minutes they walk to the stop, the official arrival time of the next bus (it is
 missing when the live feed is down), our own predicted arrival time (it may be
-missing), and "Leave for the stop by": the bus's arrival (ours when we have one,
-otherwise the official time) minus the walking time. When there is no arrival time
+missing), "Leave for the stop by": the bus's arrival (ours when we have one,
+otherwise the official time) minus the walking time, and, when we can tell, when
+the bus after this one arrives. When there is no arrival time
 at all, don't notify: there is nothing to time a notification by, and don't guess.
 Our prediction is usually better than the official time when it exists.
 
@@ -149,6 +157,12 @@ def build_messages(trip):
         f"Leave for the stop by: {leave}\n"
         f"Minutes from the bus's arrival to the deadline: {room}\n"
     )
+    if trip.following_arrival:  # only when we can tell (#203)
+        after = round((trip.needed_at - trip.following_arrival).total_seconds() / 60)
+        facts += (
+            f"The bus after this one: {_local(trip.following_arrival)}, "
+            f"{after} minutes before the deadline (negative: after it)\n"
+        )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": facts},
@@ -213,7 +227,7 @@ def decide_notification(trip, *, strict=False):
         logger.warning("Not notifying: the LLM's answer didn't fit (%s): %.200r", error, reply)
         return DONT_NOTIFY
     if decision.notify:
-        if plenty_of_room(trip.needed_at, trip.official_arrival, trip.predicted_arrival):
+        if plenty_of_room(trip.needed_at, trip.official_arrival, trip.predicted_arrival, trip.following_arrival):
             logger.info("Not notifying: this rider has plenty of room: %.200r", reply)
             return DONT_NOTIFY
         latest = leave_by(trip)
