@@ -16,12 +16,15 @@ every 5 minutes doesn't touch the database each time.
 """
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from transit.downtowner import FeedUnavailable
 
 from .decide import _local
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,13 @@ class DataSource:
         """The minutes to spare at the stop that the time to leave for the
         bus predicted_minutes gave should build in (#155). 0 by default."""
         return 0
+
+    def following_minutes(self, trip):
+        """Minutes until the route's bus after the one predicted_minutes is
+        about, which says whether that one is the rider's last good bus
+        (#203). None when the source can't tell, the default: then nothing
+        changes."""
+        return None
 
     def crowding(self, trip):
         """{"current": label or None, "typical_now": label or None}, from riders' reports."""
@@ -106,7 +116,8 @@ TOOLS = [
         "get_official_arrival",
         "When the Downtowner says this route's next bus reaches the stop, and the time the rider "
         "must leave for the stop to meet it, and how many minutes after the bus reaches the stop the "
-        "rider has to be at their destination. Says so when the live feed is down or no bus is coming.",
+        "rider has to be at their destination. When we know it, also when the bus after this one "
+        "reaches the stop. Says so when the live feed is down or no bus is coming.",
     ),
     _definition(
         "get_our_prediction",
@@ -115,6 +126,7 @@ TOOLS = [
         "countdown corrected by what our recorded history says about countdowns like it, or, when "
         "the feed lists no bus, a typical wait for this time of day. The time to leave keeps "
         "minutes_to_spare at the stop, which our history says riders need to make the bus. "
+        "When we know it, also when the bus after this one reaches the stop. "
         "Says so when we have no prediction.",
     ),
     _definition(
@@ -137,6 +149,7 @@ class ToolBox:
         self.official = None  # arrival datetime, once get_official_arrival found one
         self.predicted = None
         self.spare = 0  # minutes to spare at the stop that our prediction's time to leave keeps (#155)
+        self.following = None  # the route's bus after this one, once an arrival tool found it (#203)
 
     @property
     def leave_by(self):
@@ -195,7 +208,26 @@ class ToolBox:
                   "minutes_from_arrival_to_deadline": gap}
         if spare:
             result["minutes_to_spare"] = spare
+        after = self._after()
+        if after:
+            result["next_bus_after_this_one"] = after
         return result, arrival
+
+    def _after(self):
+        """The route's bus after this one, for the arrival tools: when it reaches the stop, and its
+        minutes to the deadline. A rule in code holds back an alert for a rider with an hour or more
+        to spare, unless this says the bus after theirs comes too late (#203). None when the source
+        can't tell, or fails: the arrival answers either way."""
+        try:
+            minutes = self.data.following_minutes(self.trip)
+        except Exception:  # an extra the arrival doesn't depend on
+            logger.warning("Couldn't tell when the bus after this one comes", exc_info=True)
+            return None
+        if minutes is None:
+            return None
+        self.following = self.now + timedelta(minutes=minutes)
+        gap = round((self.trip.needed_at - self.following).total_seconds() / 60)
+        return {"arrival": _local(self.following), "minutes_from_arrival_to_deadline": gap}
 
     def _official(self):
         result, self.official = self._arrival(

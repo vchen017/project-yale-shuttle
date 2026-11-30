@@ -77,6 +77,9 @@ class Looked(DataSource):
     def spare_minutes(self, trip):
         return self.source.spare_minutes(trip)
 
+    def following_minutes(self, trip):
+        return self.source.following_minutes(trip)  # the bus after this one (#203)
+
     def crowding(self, trip):
         self.seen["crowding"] = answer = self.source.crowding(trip)
         return answer

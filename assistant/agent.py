@@ -52,7 +52,9 @@ typical wait for this time of day, so a big gap from a live official time is wor
 The tools give "leave_for_the_stop_by" (the bus's arrival minus the rider's walk, and minus
 "minutes_to_spare" at the stop when our prediction gives some) and
 "minutes_from_arrival_to_deadline" (how long after the bus reaches the stop the rider has to
-be at their destination; negative means the bus is later than that).
+be at their destination; negative means the bus is later than that). When we can tell, they
+also give "next_bus_after_this_one": when the route's following bus reaches the stop, and its
+own minutes to the deadline.
 
 You don't know how long the ride takes, so don't promise the rider will arrive on time.
 
@@ -149,7 +151,7 @@ def _decision(content, trip, toolbox):
     decision = parse_answer(content, trip)
     if not decision.notify:
         return DONT_NOTIFY
-    if plenty_of_room(trip.needed_at, toolbox.official, toolbox.predicted):
+    if plenty_of_room(trip.needed_at, toolbox.official, toolbox.predicted, toolbox.following):
         logger.info("Not notifying: this rider has plenty of room")
         return DONT_NOTIFY  # held in code: a small model alerted riders with hours to spare (#201)
     leave_by = toolbox.leave_by

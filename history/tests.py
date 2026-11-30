@@ -1323,6 +1323,22 @@ class HistoryPredictorTests(TestCase):
             self.assertIsNone(predictor.minutes(1, 999, tuesday_noon))  # no history there
             self.assertIsNone(predictor.minutes(2, 100, tuesday_noon))  # never loaded
 
+    def test_the_usual_gap_after_a_bus_is_its_day_types(self):
+        """#203: how long after a bus the route's next one comes, for the trip
+        watch when the feed lists no later bus. The synthetic weekends run a
+        bus every 20 minutes; a route one bus runs, like weekend daytime Blue,
+        comes once an hour."""
+        seed_history()
+        for hour in range(11, 20):  # one bus, the same one each lap
+            add_eta_poll(eastern(dt.date(2026, 11, 7), hour), bus_id=41, eta_minutes=0, route_id=4, stop_id=129)
+        predictor = predictions.HistoryPredictor({(1, 100), (1, 999), (4, 129)}, now=eastern(dt.date(2026, 11, 10), 7))
+        saturday = eastern(dt.date(2026, 11, 14), 13, 4)
+        with self.assertNumQueries(0):
+            self.assertEqual(predictor.minutes_after(1, 100, saturday), 20)
+            self.assertEqual(predictor.minutes_after(4, 129, saturday), 60)
+            self.assertIsNone(predictor.minutes_after(1, 999, saturday))  # no history there
+            self.assertIsNone(predictor.minutes_after(2, 100, saturday))  # never loaded
+
 
 class ArrivalEventTests(TestCase):
     def test_a_dwelling_bus_is_one_arrival(self):
