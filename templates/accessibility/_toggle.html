@@ -1,0 +1,10 @@
+{# The step-free filter's button (#15). `step_free` is set when the filter is on. #}
+<form method="post" action="{% url 'step_free' %}" class="d-inline-block">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <input type="hidden" name="on" value="{% if step_free %}0{% else %}1{% endif %}">
+  <button type="submit" class="btn btn-sm {% if step_free %}btn-primary{% else %}btn-outline-primary{% endif %}"
+          aria-pressed="{% if step_free %}true{% else %}false{% endif %}">
+    <i class="bi bi-person-wheelchair me-1" aria-hidden="true"></i>Step-free only{% if step_free %}<span class="visually-hidden">: on</span><i class="bi bi-check-lg ms-1" aria-hidden="true"></i>{% endif %}
+  </button>
+</form>

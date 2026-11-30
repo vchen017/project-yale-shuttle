@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "calendars",
     "detours",
     "sharing",
+    "accessibility",
 ]
 
 MIDDLEWARE = [
