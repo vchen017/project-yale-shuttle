@@ -109,6 +109,38 @@ class RequestTests(SimpleTestCase):
                 else:
                     self.assertIn(f"Leave for the stop by: {decide._local(latest)}", user)
 
+    def test_the_room_figure_is_worked_out_in_code_for_every_case(self):
+        """The model is handed the minutes from the bus to the deadline, not left to subtract (#201)."""
+        for case in evals.CASES:
+            trip = case["trip"]
+            with self.subTest(case["name"]):
+                _, user = self.messages(case)
+                room = decide.room_minutes(trip)
+                if room is None:
+                    self.assertIn("Minutes from the bus's arrival to the deadline: none", user)
+                else:
+                    self.assertIn(f"Minutes from the bus's arrival to the deadline: {room} ", user)
+
+    def test_room_is_negative_when_the_bus_is_after_the_deadline_and_follows_our_prediction(self):
+        trip = decide.Trip("Gold", "Science Hill", needed_at=evals.at(9, 0), walking_minutes=10,
+                           official_arrival=evals.at(8, 50), predicted_arrival=evals.at(9, 5))
+        self.assertEqual(decide.room_minutes(trip), -5)
+        no_prediction = decide.Trip("Gold", "Science Hill", needed_at=evals.at(9, 0), walking_minutes=10,
+                                    official_arrival=evals.at(8, 40))
+        self.assertEqual(decide.room_minutes(no_prediction), 20)
+        feed_down = decide.Trip("Gold", "Science Hill", needed_at=evals.at(9, 0), walking_minutes=10,
+                                official_arrival=None)
+        self.assertIsNone(decide.room_minutes(feed_down))
+
+    def test_both_prompts_carry_the_same_numbered_rules_and_the_12_hour_time_rule(self):
+        from assistant import agent
+
+        for prompt in (decide.SYSTEM_PROMPT, agent.SYSTEM_PROMPT):
+            self.assertIn(decide.DECISION_RULES, prompt)
+        self.assertIn("Under 15 minutes, or negative: notify", decide.DECISION_RULES)
+        self.assertIn("60 minutes or more: don't notify", decide.DECISION_RULES)
+        self.assertIn("12-hour form with AM or PM", decide.DECISION_RULES)
+
     def test_our_prediction_beats_the_official_time_in_the_leave_by_time(self):
         for case in (c for c in evals.CASES if c["trip"].predicted_arrival):
             trip = case["trip"]
@@ -231,12 +263,30 @@ class ScoreReportTests(SimpleTestCase):
         self.assertIn(f"{len(evals.CASES) - needs_one}/{len(evals.CASES)} passed", output)
         self.assertEqual(output.count("FAIL  "), needs_one)
 
-    def test_a_model_that_always_notifies_misses_the_quiet_cases_it_can_be_told_about(self):
-        # The case with no arrival time at all is refused in code, so it passes.
-        too_much = sum(c["expect"] is False and decide.leave_by(c["trip"]) is not None for c in evals.CASES)
+    def test_a_model_that_always_notifies_is_held_back_in_code_for_riders_with_room_to_spare(self):
+        # Riders with an hour or more to spare, and the case with no arrival time at all, are refused in
+        # code (#201), so an always-notify model passes those. The quiet cases left are the ones the
+        # prediction says are running late, where a notification isn't wrong.
+        held_back = sum(
+            c["expect"] is False
+            and (decide.leave_by(c["trip"]) is None
+                 or decide.plenty_of_room(c["trip"].needed_at, c["trip"].official_arrival, c["trip"].predicted_arrival))
+            for c in evals.CASES
+        )
+        too_much = sum(c["expect"] is False for c in evals.CASES) - held_back
         early = evals.notify("2026-11-16T05:00:00-05:00", "Heads up.")
         output = self.run_with(lambda case: early)
         self.assertEqual(output.count("FAIL  "), too_much)
+
+    def test_plenty_of_room_needs_an_hour_and_a_prediction_that_isnt_far_later(self):
+        at = evals.at
+        self.assertTrue(decide.plenty_of_room(at(9, 0), at(7, 30), at(7, 31)))
+        self.assertTrue(decide.plenty_of_room(at(9, 0), at(8, 0), None))  # exactly an hour
+        self.assertFalse(decide.plenty_of_room(at(9, 0), at(8, 1), None))  # 59 minutes
+        self.assertFalse(decide.plenty_of_room(at(9, 0), at(7, 0), at(7, 10)))  # predicted 10 minutes later
+        self.assertTrue(decide.plenty_of_room(at(9, 0), at(7, 0), at(7, 9)))
+        self.assertFalse(decide.plenty_of_room(at(9, 0), None, None))  # no arrival time: not "plenty"
+        self.assertTrue(decide.plenty_of_room(at(9, 0), None, at(7, 0)))  # feed down, our prediction only
 
     def test_the_good_answers_score_every_case(self):
         output = self.run_with(lambda case: case["mock_reply"])

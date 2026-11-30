@@ -52,6 +52,28 @@ def leave_by(trip):
     return None if arrival is None else arrival - timedelta(minutes=trip.walking_minutes)
 
 
+PLENTY_OF_ROOM = 60  # minutes from the bus to the deadline at which a rider doesn't need telling (#201)
+PREDICTION_LATER = 10  # unless our prediction says the bus is this many minutes later than the official time
+
+
+def plenty_of_room(needed_at, official, predicted):
+    """A rider with an hour or more to spare, whose bus isn't running far later than the feed says. Held in
+    code like leave_by: a small model ignored the rule in the prompt and alerted riders with hours to spare
+    (#201). With no arrival time, False."""
+    arrival = predicted or official
+    if arrival is None or (needed_at - arrival).total_seconds() / 60 < PLENTY_OF_ROOM:
+        return False
+    late = predicted and official and (predicted - official).total_seconds() / 60 >= PREDICTION_LATER
+    return not late
+
+
+def room_minutes(trip):
+    """Minutes between the bus reaching the stop and the time the rider has to be there: arithmetic, done
+    here like leave_by. Negative when the bus is later than the deadline. None with no arrival time."""
+    arrival = trip.predicted_arrival or trip.official_arrival
+    return None if arrival is None else round((trip.needed_at - arrival).total_seconds() / 60)
+
+
 REPLY_FORMAT = f"""\
 Reply with only a JSON object with exactly these keys:
   "notify": true or false
@@ -60,6 +82,32 @@ Reply with only a JSON object with exactly these keys:
   "message": a short plain-text notification, at most {MAX_MESSAGE_LENGTH} characters
              (empty when notify is false)
 """
+
+# The rules both prompts share (#201). The first real run (#39) showed a small model given only
+# "use your judgment" stays quiet for late buses and alerts riders with hours to spare, so the
+# lines that matter are stated with numbers: whether to notify turns on one figure that code works
+# out, the minutes from the bus's arrival to the deadline (negative: the bus is later than that).
+DECISION_RULES = """\
+Whether to notify depends on the minutes from the bus's arrival to the rider's deadline
+(negative means the bus arrives after the deadline). Use our prediction's arrival when we have
+one, otherwise the official one.
+  - Under 15 minutes, or negative: notify. This rider has little or no room, or will be late.
+    A bus after the deadline always gets a notification, even if the rider can't make it:
+    they need to know.
+  - 60 minutes or more: don't notify, unless our prediction is 10 or more minutes later than
+    the official time. They have plenty of room.
+  - In between: your judgment. Notify when our prediction is meaningfully later than the
+    official time, or it's very crowded and they're tight. Otherwise stay quiet.
+
+When you notify:
+  - Set notify_at to 10 minutes before "leave for the stop by", or 10 minutes before the rider's
+    deadline if that is earlier (a bus after the deadline leaves the deadline as the limit). It is
+    never after either of them.
+  - Write times in the message the way a rider reads them, in 12-hour form with AM or PM, like
+    "9:32 AM" or "11:50 PM". Never "09:32" or "23:50", and never a date or a time zone.
+  - The message names the bus, says when it arrives at the stop and when to leave.
+"""
+
 
 SYSTEM_PROMPT = f"""\
 You decide whether and when to notify a Yale shuttle rider about an upcoming trip.
@@ -74,12 +122,7 @@ Our prediction is usually better than the official time when it exists.
 
 You don't know how long the ride takes, so don't promise the rider will arrive on time.
 
-Use your judgment. A notification is worth sending when the rider has little room
-for error, when the bus is meaningfully later than the official time says, or when
-the bus will arrive too late for them. Stay quiet when they have plenty of room.
-When you notify, send it early enough to act on, always before "Leave for the stop by"
-and never after it. The message names the bus, says when it arrives and when to leave.
-
+{DECISION_RULES}
 {REPLY_FORMAT}"""
 
 
@@ -94,6 +137,8 @@ def build_messages(trip):
     official = _local(trip.official_arrival) if trip.official_arrival else "none (the live feed is unavailable)"
     leave = leave_by(trip)
     leave = _local(leave) if leave else "none (no arrival time to work from)"
+    room = room_minutes(trip)
+    room = "none (no arrival time to work from)" if room is None else f"{room} (negative: the bus arrives after the deadline)"
     facts = (
         f"Route: {trip.route}\n"
         f"Stop: {trip.stop}\n"
@@ -102,6 +147,7 @@ def build_messages(trip):
         f"Official arrival of the next bus: {official}\n"
         f"Our predicted arrival: {predicted}\n"
         f"Leave for the stop by: {leave}\n"
+        f"Minutes from the bus's arrival to the deadline: {room}\n"
     )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -167,6 +213,9 @@ def decide_notification(trip, *, strict=False):
         logger.warning("Not notifying: the LLM's answer didn't fit (%s): %.200r", error, reply)
         return DONT_NOTIFY
     if decision.notify:
+        if plenty_of_room(trip.needed_at, trip.official_arrival, trip.predicted_arrival):
+            logger.info("Not notifying: this rider has plenty of room: %.200r", reply)
+            return DONT_NOTIFY
         latest = leave_by(trip)
         if latest is None:
             # Nothing to time a notification by: held in code, like the agent's rule.

@@ -21,7 +21,14 @@ from time import monotonic
 from django.utils import timezone
 
 from . import openrouter
-from .decide import DONT_NOTIFY, REPLY_FORMAT, InvalidAnswer, parse_answer
+from .decide import (
+    DECISION_RULES,
+    DONT_NOTIFY,
+    REPLY_FORMAT,
+    InvalidAnswer,
+    parse_answer,
+    plenty_of_room,
+)
 from .tools import TOOLS, LiveData, ToolBox
 
 logger = logging.getLogger(__name__)
@@ -49,13 +56,7 @@ be at their destination; negative means the bus is later than that).
 
 You don't know how long the ride takes, so don't promise the rider will arrive on time.
 
-Use your judgment. A notification is worth sending when the rider has little room for
-error, when the bus is meaningfully later than the official time says, when it's very
-crowded and they're tight, or when the bus will arrive too late for them. Stay quiet when
-they have plenty of room. When you notify, send it early enough to act on, always before
-"leave_for_the_stop_by" and never after it. The message names the bus, says when it
-arrives and when to leave.
-
+{DECISION_RULES}
 {REPLY_FORMAT}"""
 
 
@@ -148,6 +149,9 @@ def _decision(content, trip, toolbox):
     decision = parse_answer(content, trip)
     if not decision.notify:
         return DONT_NOTIFY
+    if plenty_of_room(trip.needed_at, toolbox.official, toolbox.predicted):
+        logger.info("Not notifying: this rider has plenty of room")
+        return DONT_NOTIFY  # held in code: a small model alerted riders with hours to spare (#201)
     leave_by = toolbox.leave_by
     if leave_by is None:
         raise InvalidAnswer("it wants to notify, but no tool gave an arrival time to time it by")
