@@ -4,6 +4,7 @@ scored query has an error computable by hand; nothing here reaches the
 network, and the dashboard's date range is passed explicitly."""
 
 import datetime as dt
+from itertools import count
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -13,8 +14,10 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from calendars.models import Calendar
 from history import accuracy, predictions, snapshots
 from history.models import AccuracySnapshot, Eta, Poll, RiderReport, RouteStopList
+from notifications.models import TripNotification
 
 ET = ZoneInfo("America/New_York")
 UTC = dt.UTC
@@ -99,6 +102,32 @@ def add_report(route_id, stop_id, when, user, is_sample=False):
         kind=RiderReport.Kind.NEVER_CAME,
         created_at=when,
         is_sample=is_sample,
+    )
+
+
+_ALERT_SEQUENCE = count()
+
+
+def add_alert(leave_by, route_id=1, stop_id=100, walk=5, calendar=None):
+    """One trip-watch alert (#162), with the facts the watch records when it
+    sends it: a bus due at stop 100 on route 1, the rider planned at the
+    stop `walk` minutes after the time to leave. None for the ids or the
+    walk stands for a row from before #162, which recorded none of it."""
+    return TripNotification.objects.create(
+        user=calendar.user,
+        calendar=calendar,
+        event_uid=f"alert-{next(_ALERT_SEQUENCE)}",
+        event_start=leave_by + dt.timedelta(hours=1),
+        event_title="Econ 101",
+        sequence=0,
+        leave_by=leave_by,
+        message="Leave now for the Test route bus.",
+        sent_at=leave_by - dt.timedelta(minutes=10),
+        route_id=route_id,
+        route_name="Test route" if route_id is not None else "",
+        stop_id=stop_id,
+        stop_name="Science Park" if stop_id is not None else "",
+        planned_arrival=None if walk is None else leave_by + dt.timedelta(minutes=walk),
     )
 
 
@@ -212,6 +241,103 @@ class AccuracyTests(TestCase):
     def test_reports_outside_the_window_are_not_counted(self):
         self.assertEqual(self.result["reports"], 3)
         self.assertEqual(self.result["sample_reports"], 1)
+
+
+class AlertScoringTests(TestCase):
+    """The AI's track record on its real alerts (#162). The nightly scoring
+    checks the recorded history for when each alert's bus really came: the
+    first arrival at its stop from the time to leave on, and the rider makes
+    it when that bus reached the stop no earlier than their planned arrival,
+    give or take ON_TIME_SLACK. Nothing here reaches the network."""
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.rider = User.objects.create_user("rider@example.com", password="a-rider-password-1")
+        cls.calendar = Calendar.objects.create(user=cls.rider, ics_url="https://calendar.example.com/a.ics")
+
+    def score(self):
+        """What the nightly run would save for the fixture's range."""
+        return accuracy.accuracy(eastern(START), eastern(END + dt.timedelta(days=1)))["alerts"]
+
+    def test_an_empty_range_scores_nothing(self):
+        self.assertEqual(
+            self.score(),
+            {"total": 0, "scored": 0, "on_time": 0, "unscored": 0, "on_time_percent": None},
+        )
+
+    def test_an_on_time_alert_is_counted_for_the_rider(self):
+        # The alert said leave at 10:05 for the five-minute walk, planned at
+        # the stop 10:10; the bus it was about reached the stop at 10:10.
+        add_countdown(dt.date(2026, 11, 3), 10, 10, 0)
+        add_alert(eastern(dt.date(2026, 11, 3), 10, 5), calendar=self.calendar)
+        result = self.score()
+
+        self.assertEqual((result["total"], result["scored"], result["on_time"]), (1, 1, 1))
+        self.assertEqual((result["unscored"], result["on_time_percent"]), (0, 100))
+
+    def test_an_alert_whose_bus_came_before_the_rider_did_counts_against_the_rate(self):
+        # The watch promised a bus 5 minutes out but it reached the stop at
+        # 10:02, while the rider was still walking to their 10:10 arrival:
+        # leaving when told, they watch it pull away.
+        add_countdown(dt.date(2026, 11, 3), 10, 5, -3)  # already arriving at the 10:05 poll
+        add_alert(eastern(dt.date(2026, 11, 3), 10, 5), calendar=self.calendar)
+        result = self.score()
+
+        self.assertEqual((result["scored"], result["on_time"], result["on_time_percent"]), (1, 0, 0))
+
+    def test_a_bus_that_came_late_still_counts_as_on_time(self):
+        # The alert's bus ran 12 behind: the rider was at the stop from 10:10
+        # anyway, waiting. As on the page (#156), only a bus that beat the
+        # rider counts against the rate.
+        add_countdown(dt.date(2026, 11, 3), 10, 20, 2)  # arriving 10:22, at the 10:20 poll
+        add_alert(eastern(dt.date(2026, 11, 3), 10, 5), calendar=self.calendar)
+        result = self.score()
+
+        self.assertEqual((result["scored"], result["on_time"], result["on_time_percent"]), (1, 1, 100))
+
+    def test_the_slack_keeps_a_slightly_early_bus_on_time(self):
+        # Arrivals are only known to within a poll or so, so a bus up to
+        # ON_TIME_SLACK (2 minutes) before the rider still counts as caught.
+        add_countdown(dt.date(2026, 11, 3), 10, 0, 3)  # arrival 10:03, two before the rider
+        add_alert(eastern(dt.date(2026, 11, 3), 10, 0), calendar=self.calendar)
+        self.assertEqual(self.score()["on_time_percent"], 100)
+        add_countdown(dt.date(2026, 11, 4), 10, 0, 2)  # arrival 10:02, three before
+        add_alert(eastern(dt.date(2026, 11, 4), 10, 0), calendar=self.calendar)
+        result = self.score()
+
+        self.assertEqual((result["scored"], result["on_time"], result["on_time_percent"]), (2, 1, 50))
+
+    def test_rows_from_before_the_facts_were_recorded_are_never_scored(self):
+        # An alert sent before #162 recorded no route, stop or planned
+        # arrival: counted, never against the rate.
+        add_countdown(dt.date(2026, 11, 3), 10, 10, 0)
+        add_alert(
+            eastern(dt.date(2026, 11, 3), 10, 5),
+            route_id=None, stop_id=None, walk=None, calendar=self.calendar,
+        )
+        result = self.score()
+
+        self.assertEqual((result["total"], result["scored"], result["unscored"]), (1, 0, 1))
+        self.assertIsNone(result["on_time_percent"])
+
+    def test_an_alert_the_history_cannot_settle_is_unscored(self):
+        # No recorded arrival at the stop within HORIZON of the time to
+        # leave — the bus never came, or the polls missed it. Either way
+        # there is nothing to check the alert against.
+        add_alert(eastern(dt.date(2026, 11, 3), 10, 5), calendar=self.calendar)
+        result = self.score()
+
+        self.assertEqual((result["total"], result["scored"], result["unscored"]), (1, 0, 1))
+        self.assertIsNone(result["on_time_percent"])
+
+    def test_alerts_outside_the_window_are_not_counted(self):
+        add_countdown(dt.date(2026, 11, 3), 10, 10, 0)
+        add_alert(eastern(START) - dt.timedelta(minutes=1), calendar=self.calendar)
+        add_alert(eastern(END + dt.timedelta(days=1)) + dt.timedelta(minutes=1), calendar=self.calendar)
+        result = self.score()
+
+        self.assertEqual((result["total"], result["scored"]), (0, 0))
 
 
 class DisplayNameTests(TestCase):
@@ -360,6 +486,77 @@ class DashboardPageTests(TestCase):
         self.assertContains(self.client.get("/"), 'href="/reliability/dashboard/"')
         self.client.force_login(self.rider)
         self.assertNotContains(self.client.get("/"), "reliability/dashboard/")
+
+
+class AlertDashboardTests(TestCase):
+    """The dashboard's AI-alerts section (#162): the saved score shows the
+    trip watch's track record, and a score saved before #162 — with no
+    alerts in its payload — still renders without it."""
+
+    CARD = "real alerts: leaving when told"
+    NONE_SCORED = "none scored in this range yet"
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.staff = User.objects.create_user("admin@example.com", password="an-admin-password-1", is_staff=True)
+        cls.rider = User.objects.create_user("rider@example.com", password="a-rider-password-1")
+        cls.calendar = Calendar.objects.create(user=cls.rider, ics_url="https://calendar.example.com/a.ics")
+        seed_history()
+        # A real alert, on time: its bus reached the stop at 10:26, against
+        # the rider planned there 10:25 (the 10:20 leave-by plus the walk).
+        add_alert(eastern(dt.date(2026, 11, 3), 10, 20), calendar=cls.calendar)
+        # A row from before #162, with no facts: counted, never scored.
+        add_alert(
+            eastern(dt.date(2026, 11, 3), 11, 20),
+            route_id=None, stop_id=None, walk=None, calendar=cls.calendar,
+        )
+        snapshots.score(START, END)
+
+    def test_the_saved_score_shows_the_alerts_track_record(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("accuracy-dashboard"), {"from": "2026-11-02", "to": "2026-11-07"})
+
+        self.assertContains(response, "100%")  # the one scored alert was on time
+        self.assertContains(response, self.CARD)
+        self.assertContains(response, "2 alerts sent")
+        self.assertContains(response, "1 unscored")
+
+    def test_a_score_saved_before_the_alerts_were_recorded_still_renders(self):
+        snapshot = AccuracySnapshot.objects.get(range_start=START, range_end=END)
+        snapshot.payload.pop("alerts")
+        snapshot.save()
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("accuracy-dashboard"), {"from": "2026-11-02", "to": "2026-11-07"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, self.CARD)
+        self.assertNotContains(response, self.NONE_SCORED)
+
+
+class UnscoredAlertPageTests(TestCase):
+    """Alerts the history can't settle show as unscored, and never as a rate."""
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.staff = User.objects.create_user("admin@example.com", password="an-admin-password-1", is_staff=True)
+        cls.rider = User.objects.create_user("rider@example.com", password="a-rider-password-1")
+        calendar = Calendar.objects.create(user=cls.rider, ics_url="https://calendar.example.com/a.ics")
+        # An alert with facts, but no recorded arrivals anywhere: the bus
+        # never came, or the polls missed it.
+        add_alert(eastern(dt.date(2026, 11, 3), 10, 20), calendar=calendar)
+        snapshots.score(START, END)
+
+    def test_no_scored_alerts_shows_no_rate(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("accuracy-dashboard"), {"from": "2026-11-02", "to": "2026-11-07"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "none scored in this range yet")
+        self.assertNotContains(response, "real alerts: leaving when told")
+        self.assertContains(response, "1 alert sent")
+        self.assertContains(response, "1 unscored")
 
 
 class FreshOfficialTests(TestCase):

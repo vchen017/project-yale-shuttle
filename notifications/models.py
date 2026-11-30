@@ -80,6 +80,12 @@ class TripNotification(models.Model):
     insert fails, and that run stands down. `sequence` counts a trip's
     notifications: 0 for the first, then one more each time the time to
     leave moves by 5 minutes or more (notifications.trips.RENOTIFY_SHIFT).
+
+    The bus the alert was about is recorded with it (#162): the route and
+    stop it was due at, and when the rider was planned to be there. The
+    nightly scoring (history.accuracy.alerts) checks the recorded history
+    for when that bus really came. Rows from before #162 leave these empty,
+    and are never scored.
     """
 
     user = models.ForeignKey(
@@ -100,6 +106,25 @@ class TripNotification(models.Model):
         default=0, help_text="How many of the rider's devices' push services took it."
     )
     sent_at = models.DateTimeField()
+    # What the watch knew about the bus when it sent this (#162), kept so the
+    # nightly scoring never re-plans the trip: the feed is live-only, and a
+    # job must not read it. Routes are identified by their numeric id, never
+    # their short name.
+    route_id = models.IntegerField(
+        null=True, blank=True, help_text="The numeric id of the route the alert's bus was due on."
+    )
+    route_name = models.CharField(max_length=100, blank=True, default="")
+    stop_id = models.IntegerField(
+        null=True, blank=True, help_text="The numeric id of the stop the alert's bus was due at."
+    )
+    stop_name = models.CharField(max_length=100, blank=True, default="")
+    planned_arrival = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When the rider was planned to reach the stop: leave_by plus the walk the watch built in."
+        ),
+    )
 
     class Meta:
         ordering = ["-sent_at"]

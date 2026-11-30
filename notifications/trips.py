@@ -98,6 +98,7 @@ class Trip:
     sent: list = field(default_factory=list)  # [leave_by] of each notification sent, in order
     decision: Decision | None = None  # the agent's latest "yes", waiting for its time
     decided_on: dt.datetime | None = None  # the leave-by that decision was made on
+    decided_request: TripRequest | None = None  # the bus that "yes" is about, as the tools read it (#162)
 
     @property
     def key(self):
@@ -331,6 +332,7 @@ def check(trips, now, data, decide=None):
         asked += 1
         if decision.notify:
             trip.decision, trip.decided_on = decision, leave_by
+            trip.decided_request = request  # so the alert records the bus it was about (#162)
         else:
             trip.decision = None
     return asked
@@ -382,6 +384,7 @@ def _send(trip, decision, leave_by, now, reconnect=False):
     another run already sent this one, or when no device received it: then the
     record is dropped, so a later check can try again."""
     sequence = len(trip.sent)
+    request = trip.decided_request  # the bus this alert is about, for the record (#162)
     if reconnect and not connection.in_atomic_block:
         connection.close()  # Django opens a new one for the next query
     try:
@@ -390,6 +393,11 @@ def _send(trip, decision, leave_by, now, reconnect=False):
                 user_id=trip.user_id, calendar_id=trip.calendar_id, event_uid=trip.uid,
                 event_start=trip.start, event_title=trip.title[:200], sequence=sequence,
                 leave_by=leave_by, message=decision.message[:200], sent_at=now,
+                route_id=request.route_id if request else None,
+                route_name=(request.route or "")[:100] if request else "",
+                stop_id=request.stop_id if request else None,
+                stop_name=trip.stop_name[:100],
+                planned_arrival=leave_by + dt.timedelta(minutes=trip.walk_to_stop),
             )
     except IntegrityError:
         # Another run sent it first: catch up with what it sent.
