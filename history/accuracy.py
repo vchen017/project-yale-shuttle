@@ -23,11 +23,19 @@ tune: ON_TIME_BASELINE is where ours stood when we started tracking it,
 and ON_TIME_GOAL the Sprint 4 goal (#155).
 
 Riders' reports (#6) are counted next to the errors, in the same groups.
+
+The trip watch's real alerts are scored here too (#162): each
+notifications.TripNotification keeps what the watch knew when it sent it —
+the route and stop the bus was due at, and when the rider was planned to be
+there — so the nightly job can check the same recorded arrivals for when
+that bus really came, without re-planning the trip against the live feed.
 """
 
 import datetime as dt
 from bisect import bisect_left
 from collections import defaultdict
+
+from notifications.models import TripNotification
 
 from .models import Eta, RiderReport, RouteStopList
 from .predictions import (
@@ -266,11 +274,54 @@ def accuracy(since, until):
         "not_served": not_served,
         "reports": sum(reports["route"].values()),
         "sample_reports": sum(sample_reports["route"].values()),
+        "alerts": alerts(since, until, arrivals_by_pair),
         "overall": overall,
         "overall_list": [overall],
         "by_route": by_route,
         "by_stop": by_stop,
         "by_hour": by_hour,
+    }
+
+
+def alerts(since, until, arrivals_by_pair):
+    """The AI's track record on the trip-watch alerts sent in the window (#162).
+
+    Each TripNotification is checked against the recorded arrivals at the
+    stop it named — the same arrivals the page predictions are scored
+    against, so `arrivals_by_pair` is passed in rather than read again. The
+    bus the alert was about is the first one recorded reaching that stop
+    from the time to leave on: the watch promised no bus in between, because
+    it picked the soonest one the rider could still walk to. The rider makes
+    it when that bus reached the stop no earlier than their planned arrival
+    (leave_by plus the walk, recorded when the alert went out), give or take
+    ON_TIME_SLACK — the same "the bus didn't come before the rider did" rule
+    the on-time rate uses (#156). A bus that came later still counts: the
+    rider was there, waiting.
+
+    Alerts the history can't settle are counted unscored, never against the
+    rate: rows sent before #162 recorded no route, stop or planned arrival,
+    and an alert with no recorded arrival within HORIZON of its time to
+    leave — the bus never came, or the polls missed it — has nothing to
+    check against, as with the queries that get no score above.
+    """
+    total = scored = on_time = 0
+    for record in TripNotification.objects.filter(leave_by__gte=since, leave_by__lt=until):
+        total += 1
+        if record.route_id is None or record.stop_id is None or record.planned_arrival is None:
+            continue
+        moments = arrivals_by_pair.get((record.route_id, record.stop_id), ())
+        index = bisect_left(moments, record.leave_by)
+        if index >= len(moments) or moments[index] > record.leave_by + HORIZON:
+            continue  # no measurable arrival: the history can't settle it
+        scored += 1
+        if moments[index] >= record.planned_arrival - dt.timedelta(minutes=ON_TIME_SLACK):
+            on_time += 1
+    return {
+        "total": total,
+        "scored": scored,
+        "on_time": on_time,
+        "unscored": total - scored,
+        "on_time_percent": round(100 * on_time / scored) if scored else None,
     }
 
 

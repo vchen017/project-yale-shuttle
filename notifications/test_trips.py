@@ -158,6 +158,21 @@ class WatchTests(TestCase):
         self.assertEqual(sent.leave_by, START + dt.timedelta(minutes=20))
         self.assertIn("1 notification(s) sent", summary)
 
+    def test_the_alert_records_the_bus_it_was_about(self, network, plan_event, webpush):
+        """#162: the facts the nightly scoring needs go on the record as the
+        alert goes out — the route and stop its bus was due at, and when the
+        rider was planned to be there — so the job can check the recorded
+        history later without re-planning the trip against the live feed."""
+        self.lecture(minutes_away=40)
+        self.watch(Bus(self.clock, arrives=START + dt.timedelta(minutes=25)))
+
+        sent = TripNotification.objects.get()
+        self.assertEqual(
+            (sent.route_id, sent.route_name, sent.stop_id, sent.stop_name),
+            (1, "Blue", 10, "Grove St"),
+        )
+        self.assertEqual(sent.planned_arrival, sent.leave_by + dt.timedelta(minutes=WALK))
+
     def test_a_delay_of_5_minutes_or_more_sends_one_more(self, network, plan_event, webpush):
         self.lecture(minutes_away=60)
         bus = Bus(self.clock, arrives=START + dt.timedelta(minutes=30))

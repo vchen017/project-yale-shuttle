@@ -61,6 +61,30 @@
 {% endif %}
 {% endwith %}
 
+{# How often a real AI alert got the rider to the bus it was about (#162) #}
+{% with alerts=result.alerts %}
+{% if alerts %}
+<div class="card mb-4"><div class="card-body">
+  {% if alerts.scored %}
+  <div class="d-flex align-items-baseline flex-wrap column-gap-2 mb-1">
+    <span class="fs-2 fw-bold lh-1 text-primary">{{ alerts.on_time_percent }}%</span>
+    <span class="fw-semibold">on time</span>
+    <span class="small text-body-secondary">real alerts: leaving when told, the rider would have made the bus the alert was about</span>
+  </div>
+  {% else %}
+  <div class="d-flex align-items-baseline flex-wrap column-gap-2 mb-1">
+    <span class="fw-semibold">AI alerts</span>
+    <span class="small text-body-secondary">none scored in this range yet</span>
+  </div>
+  {% endif %}
+  <p class="small text-body-secondary mb-0">
+    {{ alerts.total }} alert{{ alerts.total|pluralize }} sent, {{ alerts.scored }} scored against the recorded history{% if alerts.unscored %},
+    {{ alerts.unscored }} unscored (sent before the watch logged the bus, or no bus found in the history){% endif %}.
+  </p>
+</div></div>
+{% endif %}
+{% endwith %}
+
 <div class="row g-3 mb-4">
   <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body">
     <div class="small text-body-secondary">Queries scored</div>
@@ -108,7 +132,10 @@
   "History" is our history layer alone — it can beat the live-inclusive number on held-out days.
   The nightly <code>score_accuracy</code> job saves each range's score after the history import;
   this page only reads what it saved, and scores saved before #116 used an older, harsher
-  official scoring. Reports are the riders' own (#6), demo ones counted apart.
+  official scoring. Reports are the riders' own (#6), demo ones counted apart. The AI alerts
+  (#162) are the trip watch's real notifications, scored by the bus they named reaching the
+  stop no more than 2 minutes before the rider was planned to; alerts the history can't settle
+  never count against the rate.
 </p>
 {% else %}
 <div class="card"><div class="card-body">
