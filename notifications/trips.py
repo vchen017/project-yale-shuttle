@@ -105,6 +105,20 @@ class Trip:
         return (self.calendar_id, self.uid, self.start)
 
 
+def _past_every_recorded_run(invented, last_recorded):
+    """Whether an invented "next bus" lands later in its service day than
+    the latest arrival the route has ever been recorded to run (#214). The
+    service day runs 4 AM to 4 AM Eastern, as the detours job draws it, so a
+    just-after-midnight invention stays with its evening and counts as
+    later than that evening's last bus, not as tomorrow's early one."""
+    def since_service_start(moment):
+        local = timezone.localtime(moment)
+        midnight = (local - dt.timedelta(hours=4)).replace(hour=0, minute=0, second=0, microsecond=0)
+        return (local - (midnight + dt.timedelta(hours=4))).total_seconds()
+
+    return since_service_start(invented) > since_service_start(last_recorded)
+
+
 class WatchData(DataSource):
     """What the agent's tools read during a watch, never the database: the
     live feed's countdown (cached 30 seconds), the countdown corrections and
@@ -164,7 +178,10 @@ class WatchData(DataSource):
         that bus's, corrected as ours is; or, when the feed lists no later
         bus — a route one bus runs, like weekend daytime Blue, or the feed
         down — that bus's time plus the usual gap after a bus at this stop
-        in the recorded history. None when neither can tell."""
+        in the recorded history. The invented one is refused when it would
+        land past the latest arrival the route has ever been recorded to
+        run: at the end of service there is no next bus to promise (#214).
+        None when neither can tell."""
         minutes, countdown = self._ours(trip)
         if minutes is None:
             return None
@@ -177,7 +194,13 @@ class WatchData(DataSource):
             # Never sooner than the bus it follows, whatever the two estimates say.
             return max(round(self.corrections.correct(trip.route_id, later[0])), minutes)
         gap = self.history.minutes_after(trip.route_id, trip.stop_id, self.now + dt.timedelta(minutes=minutes))
-        return None if gap is None else minutes + round(gap)
+        if gap is None:
+            return None
+        invented = minutes + round(gap)
+        last = self.history.last_arrival(trip.route_id, trip.stop_id)
+        if last is not None and _past_every_recorded_run(self.now + dt.timedelta(minutes=invented), last):
+            return None  # past the last bus the route has ever run (#214)
+        return invented
 
     def _ours(self, trip):
         """(minutes, countdown) for the route's soonest catchable bus, timed

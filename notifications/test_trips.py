@@ -410,6 +410,7 @@ class WatchTests(TestCase):
         history = mock.Mock()
         history.minutes.return_value = 12
         history.minutes_after.return_value = 58.6
+        history.last_arrival.return_value = None
         data = trips.WatchData(history, {}, START)
         two = [{"route_id": 1, "bus_id": 7, "bus_name": "#7", "minutes": 12},
                {"route_id": 1, "bus_id": 8, "bus_name": "#8", "minutes": 40}]
@@ -426,6 +427,28 @@ class WatchTests(TestCase):
         history.minutes.return_value = None
         with mock.patch.object(trips.downtowner, "etas", return_value=[]):
             self.assertIsNone(data.following_minutes(request))  # no bus at all
+
+    def test_an_invented_next_bus_past_the_last_recorded_run_is_refused(self, network, plan_event, webpush):
+        """#214: with no later bus in the feed, "picked + usual gap" makes up
+        a bus — right mid-service, a phantom at the end of it. When the
+        invention lands past the latest arrival the route has ever been
+        recorded to run, there is no next bus to promise: None. Just inside
+        it, the invention stands."""
+        request = trips.TripRequest(route="Blue", stop="Grove St", needed_at=START + dt.timedelta(minutes=80),
+                                    walking_minutes=WALK, route_id=1, stop_id=10)
+        history = mock.Mock()
+        history.minutes.return_value = 12
+        history.minutes_after.return_value = 59  # the invented bus is 12 + 59 = 71 minutes out
+        data = trips.WatchData(history, {}, START)
+        one_bus = [{"route_id": 1, "bus_id": 7, "bus_name": "#7", "minutes": 12}]
+        with mock.patch.object(trips.downtowner, "etas", return_value=one_bus):
+            # The route has never run past 70 minutes from now: the invented
+            # bus, 71 out, is past it.
+            history.last_arrival.return_value = START + dt.timedelta(minutes=70)
+            self.assertIsNone(data.following_minutes(request))
+            # It ran until 11:59 PM once: 71 minutes out is inside that.
+            history.last_arrival.return_value = START + dt.timedelta(minutes=72)
+            self.assertEqual(data.following_minutes(request), 12 + 59)
 
     def test_the_real_agent_alerts_for_the_last_good_bus_an_hour_early(self, network, plan_event, webpush):
         """#203, end to end with only the LLM mocked: a class in 75 minutes, a
