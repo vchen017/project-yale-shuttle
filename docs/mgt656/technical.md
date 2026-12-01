@@ -89,6 +89,27 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   |---|---|---|---|
   | Nov 29, 2026 | first | 12 of 22 | 16 of 22 |
   | Nov 29, 2026 | numbered rules, room figure, 12-hour times, quiet rule held in code ([#201](https://github.com/vchen017/project-yale-shuttle/issues/201)) | **22 of 22** | **21 of 22** |
+  | Dec 1, 2026 | same prompt, on the 26-case set (four overnight cases, AM/PM check) ([#158](https://github.com/vchen017/project-yale-shuttle/issues/158)) | **26 of 26** | 22 of 26 |
+
+  Real recorded trips (Dec 1, 2026, same model; 30 trips from Nov 21, 24 and 30,
+  `evaluate_assistant --replay --since 2026-11-21 --until 2026-12-02`, with `--agent`
+  for the agent row). The last row is a stand-in that always alerts 10 minutes
+  before the time to leave, to show what the feed's own times allow:
+
+  | | Alerts | On time | Riders who needed telling that were told |
+  |---|---|---|---|
+  | One-shot | 19 | 58% (11 of 19) | 86% (12 of 14) |
+  | Agent | 14 | 57% (8 of 14) | 64% (9 of 14) |
+  | Always alert | 30 | 63% (19 of 30) | 100% (14 of 14) |
+
+  Read: the on-time rate is set mostly by how right the arrival times are, not by the
+  AI, so it can't beat the always-alert row by much; 30 trips and 14 to 19 alerts
+  also leave a wide margin. What the AI controls is who gets told, and that is where
+  it falls short. The agent missed 5 of the 14 riders who needed telling: in one the
+  model put the alert after the rider's deadline for a late bus and our check refused
+  it, and in four it chose to stay quiet with 4 to 10 minutes of real room. The same
+  refusal caused 3 of its 4 misses on the invented set. The one-shot prompt missed 2,
+  both riders the real bus left four minutes, where the feed's time had shown more room.
 
   What the first run missed: the model stayed quiet when a rider should be told
   (a bus after the deadline, or five minutes before it), notified riders with an
@@ -103,8 +124,6 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   lists no later bus, from the recorded gaps between buses
   ([#203](https://github.com/vchen017/project-yale-shuttle/issues/203)). The one agent miss is a late bus where the model put its alert
   after the rider's deadline, which our check refuses.
-  These scores were taken on the first 22 cases, before the overnight cases and the
-  AM/PM check were added (26 cases now); they need rerunning with a key.
   **Read these with care:** the prompt was tuned while looking at these same 22
   cases, so the score is optimistic. The real test is the recorded trips from
   [#158](https://github.com/vchen017/project-yale-shuttle/issues/158).
