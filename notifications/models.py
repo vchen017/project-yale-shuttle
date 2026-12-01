@@ -125,6 +125,17 @@ class TripNotification(models.Model):
             "When the rider was planned to reach the stop: leave_by plus the walk the watch built in."
         ),
     )
+    bus_due = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When the alerted bus itself was predicted to reach the stop, as the watch "
+            "computed it when it decided to send (#212). The nightly scoring checks the "
+            "recorded arrival closest to this, so an earlier bus on bunched service "
+            "doesn't score a good alert as missed; rows without it fall back to the "
+            "first arrival from the time to leave on."
+        ),
+    )
 
     class Meta:
         ordering = ["-sent_at"]

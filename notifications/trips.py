@@ -99,6 +99,7 @@ class Trip:
     decision: Decision | None = None  # the agent's latest "yes", waiting for its time
     decided_on: dt.datetime | None = None  # the leave-by that decision was made on
     decided_request: TripRequest | None = None  # the bus that "yes" is about, as the tools read it (#162)
+    decided_bus_due: dt.datetime | None = None  # when that bus was predicted to reach the stop (#212)
 
     @property
     def key(self):
@@ -318,7 +319,7 @@ def check(trips, now, data, decide=None):
         if now >= trip.start or not trip.subscriptions:
             trip.decision = None
             continue  # it's started, or the rider has no device left to tell
-        request, leave_by = _request(trip, data)
+        request, leave_by, bus_due = _request(trip, data)
         if request is None:
             continue
         if trip.sent and abs(leave_by - trip.sent[-1]) < RENOTIFY_SHIFT:
@@ -333,6 +334,7 @@ def check(trips, now, data, decide=None):
         if decision.notify:
             trip.decision, trip.decided_on = decision, leave_by
             trip.decided_request = request  # so the alert records the bus it was about (#162)
+            trip.decided_bus_due = bus_due  # and when that bus was due (#212)
         else:
             trip.decision = None
     return asked
@@ -343,7 +345,11 @@ def _request(trip, data):
     linking route whose next bus the rider can still catch soonest. Each
     route's bus is timed by our prediction, the one the when-to-leave page
     plans with (#153): the feed's countdown, corrected, or our history
-    prediction when the feed has none. (None, None) when no route has a time."""
+    prediction when the feed has none. (None, None, None) when no route has a
+    time; otherwise the request, the time to leave, and when that bus itself
+    was predicted to reach the stop (#212) — what the nightly scoring checks
+    the alert on, so an earlier bus on bunched service doesn't score a good
+    alert as missed."""
     best = None
     for route_id, name in sorted(trip.routes.items()):
         request = TripRequest(
@@ -358,10 +364,15 @@ def _request(trip, data):
         if best is None or rank < best[0]:
             best = (rank, request, minutes)
     if best is None:
-        return None, None
+        return None, None, None
     _, request, minutes = best
     spare = data.spare_minutes(request)  # the few minutes at the stop that "Leave by" builds in (#155)
-    return request, data.now + dt.timedelta(minutes=minutes - trip.walk_to_stop - spare)
+    bus_due = data.now + dt.timedelta(minutes=minutes)
+    return (
+        request,
+        data.now + dt.timedelta(minutes=minutes - trip.walk_to_stop - spare),
+        bus_due,
+    )
 
 
 def send_due(trips, now, reconnect=False):
@@ -398,6 +409,7 @@ def _send(trip, decision, leave_by, now, reconnect=False):
                 stop_id=request.stop_id if request else None,
                 stop_name=trip.stop_name[:100],
                 planned_arrival=leave_by + dt.timedelta(minutes=trip.walk_to_stop),
+                bus_due=trip.decided_bus_due,
             )
     except IntegrityError:
         # Another run sent it first: catch up with what it sent.

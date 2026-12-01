@@ -173,6 +173,18 @@ class WatchTests(TestCase):
         )
         self.assertEqual(sent.planned_arrival, sent.leave_by + dt.timedelta(minutes=WALK))
 
+    def test_the_alert_records_when_its_bus_was_due(self, network, plan_event, webpush):
+        """#212: the watch also records when the bus it named was predicted
+        to reach the stop — 25 minutes past the first check here, exactly
+        when the feed's bus arrives — so the scoring checks the alert on the
+        bus it named, not on the first bus to arrive after the time to
+        leave."""
+        self.lecture(minutes_away=40)
+        self.watch(Bus(self.clock, arrives=START + dt.timedelta(minutes=25)))
+
+        sent = TripNotification.objects.get()
+        self.assertEqual(sent.bus_due, START + dt.timedelta(minutes=25))
+
     def test_a_delay_of_5_minutes_or_more_sends_one_more(self, network, plan_event, webpush):
         self.lecture(minutes_away=60)
         bus = Bus(self.clock, arrives=START + dt.timedelta(minutes=30))
@@ -312,7 +324,7 @@ class WatchTests(TestCase):
         bus = Bus(self.clock, arrives=START + dt.timedelta(minutes=12))
         with mock.patch.object(trips.downtowner, "etas", side_effect=bus.etas), \
              mock.patch.object(data.history, "minutes", return_value=40):
-            request, leave_by = trips._request(loaded[0], data)
+            request, leave_by, _ = trips._request(loaded[0], data)
             self.assertEqual(data.official_minutes(request), 12)
             self.assertEqual(data.predicted_minutes(request), 15)
         self.assertEqual(leave_by, START + dt.timedelta(minutes=10))  # the bus in 15, then a 5-minute walk
@@ -328,7 +340,7 @@ class WatchTests(TestCase):
         data = trips.watch_data(loaded, START)
         bus = Bus(self.clock, arrives=START + dt.timedelta(minutes=12))
         with mock.patch.object(trips.downtowner, "etas", side_effect=bus.etas):
-            request, leave_by = trips._request(loaded[0], data)
+            request, leave_by, _ = trips._request(loaded[0], data)
             self.assertEqual((data.predicted_minutes(request), data.spare_minutes(request)), (12, 3))
         self.assertEqual(leave_by, START + dt.timedelta(minutes=4))
 
@@ -347,7 +359,7 @@ class WatchTests(TestCase):
         bus = Bus(self.clock, arrives=START + dt.timedelta(minutes=33))
         with mock.patch.object(trips.downtowner, "etas", side_effect=bus.etas), \
              mock.patch.object(data.history, "minutes", return_value=50.0):
-            request, leave_by = trips._request(loaded[0], data)
+            request, leave_by, _ = trips._request(loaded[0], data)
             self.assertEqual((data.predicted_minutes(request), data.spare_minutes(request)), (50, 4))
         self.assertEqual(leave_by, START + dt.timedelta(minutes=50 - WALK - 4))
 
@@ -363,7 +375,7 @@ class WatchTests(TestCase):
         bus = Bus(self.clock, arrives=START + dt.timedelta(minutes=33))
         with mock.patch.object(trips.downtowner, "etas", side_effect=bus.etas), \
              mock.patch.object(data.history, "minutes", return_value=12):
-            request, leave_by = trips._request(loaded[0], data)
+            request, leave_by, _ = trips._request(loaded[0], data)
             self.assertEqual((data.predicted_minutes(request), data.spare_minutes(request)), (35, 3))
         self.assertEqual(leave_by, START + dt.timedelta(minutes=35 - WALK - 3))
 
@@ -373,7 +385,7 @@ class WatchTests(TestCase):
         data = trips.watch_data(loaded, START)
         with mock.patch.object(trips.downtowner, "etas", return_value=[]), \
              mock.patch.object(data.history, "minutes", return_value=12.4):
-            request, leave_by = trips._request(loaded[0], data)
+            request, leave_by, _ = trips._request(loaded[0], data)
             self.assertEqual(data.predicted_minutes(request), 12)  # whole minutes, as the page shows it
         self.assertEqual(leave_by, START + dt.timedelta(minutes=7))
 
@@ -393,12 +405,12 @@ class WatchTests(TestCase):
             {"route_id": 1, "bus_id": 8, "bus_name": "#8", "minutes": 15},
         ]
         with mock.patch.object(trips.downtowner, "etas", return_value=buses):
-            request, leave_by = trips._request(trip, data)
+            request, leave_by, _ = trips._request(trip, data)
             self.assertEqual(leave_by, START + dt.timedelta(minutes=7))
             self.assertEqual(data.official_minutes(request), 15)
             self.assertEqual(data.predicted_minutes(request), 15)  # our prediction skips it too, as the page does
         with mock.patch.object(trips.downtowner, "etas", return_value=buses[:1]):
-            self.assertEqual(trips._request(trip, data), (None, None))  # no bus they can make, and no history
+            self.assertEqual(trips._request(trip, data), (None, None, None))  # no bus they can make, and no history
 
     def test_the_bus_after_this_one_comes_from_the_feed_or_the_usual_gap(self, network, plan_event, webpush):
         """#203: the agent's rule for riders with an hour or more to spare
@@ -463,7 +475,7 @@ class WatchTests(TestCase):
         history.minutes.side_effect = lambda route_id, stop_id, now: {1: 10, 2: 30}[route_id]
         red = [{"route_id": 2, "bus_id": 9, "bus_name": "#9", "minutes": 6}]
         with mock.patch.object(trips.downtowner, "etas", return_value=red):
-            request, leave_by = trips._request(trip, trips.WatchData(history, {}, START))
+            request, leave_by, _ = trips._request(trip, trips.WatchData(history, {}, START))
         self.assertEqual((request.route, leave_by), ("Red", START + dt.timedelta(minutes=1)))
 
     def test_a_watch_hands_over_when_the_next_run_cancels_it(self, network, plan_event, webpush):
