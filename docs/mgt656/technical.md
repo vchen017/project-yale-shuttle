@@ -61,6 +61,22 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   PASS/FAIL per case and how many decisions match (`--agent` runs them through
   the tool-using agent instead). An unreachable model is reported as an error,
   not scored as a decision, so an outage can't look like a result.
+- **Real recorded trips** ([#158](https://github.com/vchen017/project-yale-shuttle/issues/158)): `evaluate_assistant --replay` also asks the
+  model about real trips from the recorded history (`assistant/replay.py`): moments a
+  rider could have asked, on the days the accuracy dashboard holds out, with the
+  arrival times the feed and our predictions gave then. Only the rider's deadline
+  and walk are made up, from fixed values around the bus's real arrival, so every
+  run replays the same trips. It reports the **on-time rate** of the alerts (the
+  bus reached the stop no earlier than the rider's planned arrival, give or take 2
+  minutes, as the dashboard scores the trip-watch alerts) and how many of the
+  riders the real bus left under 15 minutes were **told**. Run it after loading
+  history: `python manage.py import_history --since 2026-11-21`, then
+  `OPENROUTER_API_KEY=... python manage.py evaluate_assistant --replay --since
+  2026-11-21 --until 2026-12-01 --trips 30` (add `--agent` for the agent). The
+  invented set also has four overnight cases (midnight to 6 AM, including a
+  prediction that points at the next evening's bus) and fails any message that
+  writes a time without AM or PM, like "15:47". The replay's own tests use a small
+  fixture history and a mocked model.
 - **Pull requests:** [#66](https://github.com/vchen017/project-yale-shuttle/pull/66) (the one-shot decision, [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)),
   [#115](https://github.com/vchen017/project-yale-shuttle/pull/115) (the tool-using agent, [#28](https://github.com/vchen017/project-yale-shuttle/issues/28)) and [#141](https://github.com/vchen017/project-yale-shuttle/pull/141) (the
   22-case set and its tests, [#39](https://github.com/vchen017/project-yale-shuttle/issues/39)).
@@ -73,6 +89,27 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   |---|---|---|---|
   | Nov 29, 2026 | first | 12 of 22 | 16 of 22 |
   | Nov 29, 2026 | numbered rules, room figure, 12-hour times, quiet rule held in code ([#201](https://github.com/vchen017/project-yale-shuttle/issues/201)) | **22 of 22** | **21 of 22** |
+  | Dec 1, 2026 | same prompt, on the 26-case set (four overnight cases, AM/PM check) ([#158](https://github.com/vchen017/project-yale-shuttle/issues/158)) | **26 of 26** | 22 of 26 |
+
+  Real recorded trips (Dec 1, 2026, same model; 30 trips from Nov 21, 24 and 30,
+  `evaluate_assistant --replay --since 2026-11-21 --until 2026-12-02`, with `--agent`
+  for the agent row). The last row is a stand-in that always alerts 10 minutes
+  before the time to leave, to show what the feed's own times allow:
+
+  | | Alerts | On time | Riders who needed telling that were told |
+  |---|---|---|---|
+  | One-shot | 19 | 58% (11 of 19) | 86% (12 of 14) |
+  | Agent | 14 | 57% (8 of 14) | 64% (9 of 14) |
+  | Always alert | 30 | 63% (19 of 30) | 100% (14 of 14) |
+
+  Read: the on-time rate is set mostly by how right the arrival times are, not by the
+  AI, so it can't beat the always-alert row by much; 30 trips and 14 to 19 alerts
+  also leave a wide margin. What the AI controls is who gets told, and that is where
+  it falls short. The agent missed 5 of the 14 riders who needed telling: in one the
+  model put the alert after the rider's deadline for a late bus and our check refused
+  it, and in four it chose to stay quiet with 4 to 10 minutes of real room. The same
+  refusal caused 3 of its 4 misses on the invented set. The one-shot prompt missed 2,
+  both riders the real bus left four minutes, where the feed's time had shown more room.
 
   What the first run missed: the model stayed quiet when a rider should be told
   (a bus after the deadline, or five minutes before it), notified riders with an

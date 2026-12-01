@@ -164,7 +164,7 @@ MALFORMED = {
     "a time with no offset": '{"notify": true, "notify_at": "2026-11-16T08:00:00", "message": "hi"}',
     "a time that isn't a time": '{"notify": true, "notify_at": "soon", "message": "hi"}',
     "a time that isn't text": '{"notify": true, "notify_at": 830, "message": "hi"}',
-    "a time after the rider's deadline": '{"notify": true, "notify_at": "2026-11-16T23:00:00-05:00", "message": "hi"}',
+    "a time after the rider's deadline": '{"notify": true, "notify_at": "2026-12-31T23:00:00-05:00", "message": "hi"}',
     "a message that isn't text": '{"notify": true, "notify_at": "2026-11-16T08:00:00-05:00", "message": 7}',
 }
 
@@ -291,3 +291,65 @@ class ScoreReportTests(SimpleTestCase):
     def test_the_good_answers_score_every_case(self):
         output = self.run_with(lambda case: case["mock_reply"])
         self.assertIn(f"{len(evals.CASES)}/{len(evals.CASES)} passed", output)
+
+
+class OvernightAndTimeFormatTests(SimpleTestCase):
+    """The small hours, and "3:47 PM" not "15:47" (#158)."""
+
+    def overnight(self):
+        return [c for c in evals.CASES if c["kind"] == "overnight"]
+
+    def test_there_are_overnight_cases_between_midnight_and_6_am_with_their_own_clock(self):
+        cases = self.overnight()
+        self.assertGreaterEqual(len(cases), 3)
+        for case in cases:
+            with self.subTest(case["name"]):
+                self.assertTrue(0 <= case["now"].hour < 6, case["now"])
+                self.assertEqual(case["now"].day, 17)
+                self.assertGreater(case["trip"].needed_at, case["now"])
+
+    def test_one_overnight_case_has_our_prediction_pointing_at_the_next_evening(self):
+        far = [c for c in self.overnight()
+               if c["trip"].predicted_arrival - c["now"] > evals.timedelta(hours=12)]
+        self.assertTrue(far)
+        for case in far:
+            self.assertTrue(case["expect"])  # the rider can't make it, so they must be told
+
+    def test_the_agent_is_asked_at_each_cases_own_moment(self):
+        case = self.overnight()[0]
+        seen = []
+
+        def fake(request, data, now, strict):
+            seen.append((now, data.now))
+            return DONT_NOTIFY
+
+        with mock.patch.object(evals, "decide_with_tools", fake):
+            evals.agent_decide()(case["trip"], now=case["now"])
+            evals.agent_decide()(case["trip"])
+        self.assertEqual(seen, [(case["now"], case["now"]), (evals.AGENT_NOW, evals.AGENT_NOW)])
+
+    def test_the_agents_tools_count_minutes_from_the_cases_own_moment(self):
+        case = self.overnight()[2]  # a bus at 2:37 AM, asked at 2:10 AM
+        data = evals.CaseData(case["trip"], case["now"])
+        self.assertEqual(data.predicted_minutes(None), 27)
+
+    def test_a_message_must_write_times_with_am_or_pm(self):
+        for good in ("Leave by 3:47 PM.", "Leave by 3:47 pm", "Leave at 11:50 p.m.", "No times here.", "", None):
+            self.assertIsNone(evals.bare_time(good), good)
+        for bad, found in (("Leave by 15:47.", "15:47"), ("Bus at 09:32 today", "09:32"),
+                           ("Leave by 3:47.", "3:47"), ("Due 8:50 AM, leave 8:40", "8:40")):
+            self.assertEqual(evals.bare_time(bad), found, bad)
+
+    def test_a_notification_with_a_24_hour_time_fails_the_case_even_when_it_is_in_time(self):
+        case = evals.CASES[1]
+        notify_at = decide.leave_by(case["trip"]) - evals.timedelta(minutes=10)
+        ok, why = evals.check(case, decide.Decision(True, notify_at, "Leave by 08:40."))
+        self.assertFalse(ok)
+        self.assertIn("08:40", why)
+        self.assertTrue(evals.check(case, decide.Decision(True, notify_at, "Leave by 8:40 AM."))[0])
+
+    def test_every_mock_reply_writes_its_times_in_12_hour_form(self):
+        for case in evals.CASES:
+            with self.subTest(case["name"]):
+                decision = decide.parse_answer(case["mock_reply"], case["trip"])
+                self.assertIsNone(evals.bare_time(decision.message), decision.message)
