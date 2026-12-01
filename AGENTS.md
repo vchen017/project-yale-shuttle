@@ -70,6 +70,9 @@ or create clashing migrations:
 | `alerts` | Ishita | Service alerts (#13, #20) |
 | `crowding` | Ishita | Riders' crowding reports, and crowding now and by time of day (#12) |
 | `places` | Ishita | Riders' saved places: Home and favourites (#7) |
+| `calendars` | Vivian | Riders' connected calendars and their imported events (#25), and the trip plans behind the when-to-leave page (#26) |
+| `accessibility` | Ishita | Step-free travel: which routes and buses need no steps (#15) |
+| `detours` | Ayush | Detour detection: the samples it folds and the routes' usual off-path hours (#55) |
 | `buildings` | Austin | Yale buildings by the names riders use, for the trip search (#98) |
 | `notifications` | Vivian | Browser push: riders' devices and sending to them (#27), the trip-notification job (#29), and asking the trip agent from the when-to-leave page (#148) |
 | `assistant` | Austin | The AI feature (#37, #28) |

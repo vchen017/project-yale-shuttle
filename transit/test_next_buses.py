@@ -332,3 +332,27 @@ class StopPickerTests(TestCase):
     def test_the_navbar_links_to_it(self, urlopen):
         self.assertContains(self.client.get("/"), 'href="/stops/"')
         urlopen.assert_not_called()
+
+
+class EtasSortTests(TestCase):
+    """downtowner.etas() returns a stop's arrivals soonest first (#215): the
+    next-buses page and the trip watch both read the first entry and the
+    order, so the invariant is pinned here whoever serves the feed's list."""
+
+    def setUp(self):
+        cache.clear()  # no 30-second feed answer another test left cached
+
+    @mock.patch("transit.downtowner.urlopen")
+    def test_arrivals_come_back_soonest_first_however_the_feed_served_them(self, urlopen):
+        from transit import downtowner
+
+        urlopen.side_effect = feed(etas={"etas": {"10": {"etas": [
+            {"route": 1, "bus_id": 1, "bus_name": "1", "avg": 31},
+            {"route": 1, "bus_id": 2, "bus_name": "2", "avg": 2},
+            {"route": 2, "bus_id": 3, "bus_name": "3", "avg": 17},
+            {"route": 1, "bus_id": 4, "bus_name": "4", "avg": 9},
+            {"route": 3, "bus_id": 5, "bus_name": "5", "avg": 2},
+        ]}}})
+        minutes = [arrival["minutes"] for arrival in downtowner.etas(10)]
+        self.assertEqual(minutes, sorted(minutes))
+        self.assertEqual(minutes, [2, 2, 9, 17, 31])
