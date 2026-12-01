@@ -363,6 +363,16 @@ class HistoryPredictor:
             return None
         return _conditioned_wait(self._profiles[pair].residuals, arrival, arrival)
 
+    def last_arrival(self, route_id, stop_id):
+        """The latest arrival the loaded history has recorded at the stop for
+        the route — its latest bus ever, as far as the polls saw — or None
+        when the pair wasn't loaded or history has no arrivals there. The
+        trip watch caps an invented "next bus" (#214) at this: past the
+        latest arrival the route has ever run, the usual gap can only make
+        up a bus that doesn't exist."""
+        arrivals = self._arrivals.get((route_id, stop_id))
+        return arrivals[-1] if arrivals else None
+
 
 def _fused_countdown(route_id, countdown, corrections):
     """The live answer (#117): the countdown, plus the history's correction

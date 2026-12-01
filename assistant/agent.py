@@ -54,7 +54,8 @@ The tools give "leave_for_the_stop_by" (the bus's arrival minus the rider's walk
 "minutes_from_arrival_to_deadline" (how long after the bus reaches the stop the rider has to
 be at their destination; negative means the bus is later than that). When we can tell, they
 also give "next_bus_after_this_one": when the route's following bus reaches the stop, and its
-own minutes to the deadline.
+own minutes to the deadline — or "no_bus_after_this_one_tonight" when there is none: the bus
+in front of the rider is the night's last one.
 
 You don't know how long the ride takes, so don't promise the rider will arrive on time.
 

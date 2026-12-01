@@ -57,18 +57,28 @@ PLENTY_OF_ROOM = 60  # minutes from the bus to the deadline at which a rider doe
 PREDICTION_LATER = 10  # unless our prediction says the bus is this many minutes later than the official time
 LITTLE_ROOM = 15  # minutes from a bus to the deadline under which it leaves the rider little or no room
 
+# What a source's following_minutes returns when it can tell there is no bus after this one (#214):
+# the usual-gap guess would land past the last run the route has ever been recorded to make, so the
+# bus the rider is looking at is the night's last one. Not None (#203): None means nobody can tell,
+# which leaves the answer to the hour rules — and end of service is exactly when the alert must go
+# out, so a "no" this sure is the fact that un-holds it (the review of #218).
+NO_LATER_BUS = "no bus after this one tonight"
+
 
 def plenty_of_room(needed_at, official, predicted, following=None):
     """A rider with an hour or more to spare, whose bus isn't running far later than the feed says, and
     who could still take the bus after it. Held in code like leave_by: a small model ignored the rule in
     the prompt and alerted riders with hours to spare (#201). But where the bus after this one leaves
-    little or no room, this is the rider's last good bus, an hour early or not: weekend daytime Blue runs
-    one bus about once an hour (#203). With no arrival time, False; with no `following`, the hour rules."""
+    little or no room — or the source says there is no bus after this one tonight (#214) — this is the
+    rider's last good bus, an hour early or not: weekend daytime Blue runs one bus about once an hour
+    (#203). With no arrival time, False; with no `following`, the hour rules."""
     arrival = predicted or official
     if arrival is None or (needed_at - arrival).total_seconds() / 60 < PLENTY_OF_ROOM:
         return False
     late = predicted and official and (predicted - official).total_seconds() / 60 >= PREDICTION_LATER
-    last_good_bus = following is not None and (needed_at - following).total_seconds() / 60 < LITTLE_ROOM
+    last_good_bus = following is not None and (
+        following == NO_LATER_BUS or (needed_at - following).total_seconds() / 60 < LITTLE_ROOM
+    )
     return not (late or last_good_bus)
 
 
@@ -101,8 +111,8 @@ one, otherwise the official one.
     they need to know.
   - 60 minutes or more: don't notify, unless our prediction is 10 or more minutes later than
     the official time. They have plenty of room, with one exception: when you're told the bus
-    after this one leaves under 15 minutes, or comes after the deadline, this bus is the last
-    one that gets them there, so notify.
+    after this one leaves under 15 minutes, comes after the deadline, or there is no bus after
+    this one tonight, this bus is the last one that gets them there, so notify.
   - In between: your judgment. Notify when our prediction is meaningfully later than the
     official time, or it's very crowded and they're tight. Otherwise stay quiet.
 

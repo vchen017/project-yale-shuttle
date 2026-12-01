@@ -1346,6 +1346,20 @@ class HistoryPredictorTests(TestCase):
             self.assertIsNone(predictor.minutes_after(1, 999, saturday))  # no history there
             self.assertIsNone(predictor.minutes_after(2, 100, saturday))  # never loaded
 
+    def test_the_latest_arrival_ever_recorded(self):
+        """#214: the watch caps an invented "next bus" at the latest arrival
+        the route has been recorded to run — the pair's newest arrival in the
+        loaded weeks — and None where history has nothing."""
+        seed_history()
+        for hour in (11, 19):  # the day's first and last bus
+            add_eta_poll(eastern(dt.date(2026, 11, 7), hour), bus_id=41, eta_minutes=0, route_id=4, stop_id=129)
+        predictor = predictions.HistoryPredictor({(1, 100), (1, 999), (4, 129)}, now=eastern(dt.date(2026, 11, 10), 7))
+        with self.assertNumQueries(0):
+            self.assertEqual(predictor.last_arrival(4, 129), eastern(dt.date(2026, 11, 7), 19))
+            self.assertIsNotNone(predictor.last_arrival(1, 100))  # the seed's service
+            self.assertIsNone(predictor.last_arrival(1, 999))  # no history there
+            self.assertIsNone(predictor.last_arrival(2, 100))  # never loaded
+
 
 class ArrivalEventTests(TestCase):
     def test_a_dwelling_bus_is_one_arrival(self):
