@@ -186,6 +186,19 @@ class ViewTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertContains(response, "Enter a valid URL", status_code=400)
 
+    def test_a_webcal_link_connects_as_the_https_address_it_points_at(self):
+        # Apple's Calendar shares subscribed calendars as webcal:// links
+        # (#211); the rider pastes it as their app shows it.
+        with mock.patch("calendars.ical.urlopen", new_callable=ics_answer) as urlopen:
+            response = self.client.post(
+                reverse("calendar"), {"ics_url": "webcal://calendar.example.com/rider.ics"}
+            )
+        self.assertEqual(response.status_code, 302)
+        urlopen.assert_called_once()
+        self.assertEqual(urlopen.call_args.args[0], "https://calendar.example.com/rider.ics")
+        calendar = services.connection(self.user)
+        self.assertEqual(calendar.ics_url, "https://calendar.example.com/rider.ics")
+
     def test_replacing_the_address_keeps_the_one_calendar(self):
         with mock.patch("calendars.ical.urlopen", new_callable=ics_answer):  # no real address is read
             self.client.post(reverse("calendar"), {"ics_url": ADDRESS})
