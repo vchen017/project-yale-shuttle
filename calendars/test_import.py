@@ -117,6 +117,153 @@ class ParseTests(SimpleTestCase):
         self.assertEqual([event["uid"] for event in events], ["lecture@yale"])
 
 
+def vevent(*lines):
+    return b"BEGIN:VEVENT\r\n" + b"".join(line + b"\r\n" for line in lines) + b"END:VEVENT\r\n"
+
+
+def vcalendar(*events):
+    return b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n" + b"".join(events) + b"END:VCALENDAR\r\n"
+
+
+# A calendar like the ones Google keeps (#220): years of events, and a week we
+# import, Tuesday Dec 1 to Tuesday Dec 8, 2026.
+WEEK = (dt.datetime(2026, 12, 1, tzinfo=ET), dt.datetime(2026, 12, 8, tzinfo=ET))
+LONG_AGO = vevent(
+    b"UID:old@yale", b"SUMMARY:September office hours",
+    b"DTSTART;TZID=America/New_Yo\r\n rk:20260903T100000",  # folded mid-line
+    b"DTEND;TZID=America/New_York:20260903T110000",
+)
+NEXT_YEAR = vevent(
+    b"UID:later@yale", b"SUMMARY:Spring term starts",
+    b"DTSTART;TZID=America/New_York:20270120T090000", b"DTEND;TZID=America/New_York:20270120T100000",
+)
+SEMINAR = vevent(  # weekly since September, so its DTSTART is long before the week
+    b"UID:seminar@yale", b"SUMMARY:Seminar",
+    b"DTSTART;TZID=America/New_York:20260901T160000", b"DTEND;TZID=America/New_York:20260901T171500",
+    b"RRULE:FREQ=WEEKLY",
+)
+LAST_YEARS_CLASS = vevent(
+    b"UID:ended@yale", b"SUMMARY:Last fall's class",
+    b"DTSTART;TZID=America/New_York:20250902T090000", b"DTEND;TZID=America/New_York:20250902T101500",
+    b"RRULE:FREQ=WEEKLY;UNTIL=20251216T045959Z",
+)
+MOVED_OUT = (  # a weekly meeting whose Dec 2 meeting moved to Dec 16, out of the week
+    vevent(
+        b"UID:moved-out@yale", b"SUMMARY:Team meeting",
+        b"DTSTART;TZID=America/New_York:20260902T110000", b"DTEND;TZID=America/New_York:20260902T120000",
+        b"RRULE:FREQ=WEEKLY",
+    ),
+    vevent(
+        b"UID:moved-out@yale", b"SUMMARY:Team meeting",
+        b"RECURRENCE-ID;TZID=America/New_York:20261202T110000",
+        b"DTSTART;TZID=America/New_York:20261216T110000", b"DTEND;TZID=America/New_York:20261216T120000",
+    ),
+)
+MOVED_IN = (  # a series that ended in October, but one meeting moved into the week
+    vevent(
+        b"UID:moved-in@yale", b"SUMMARY:Reading group",
+        b"DTSTART;TZID=America/New_York:20260903T130000", b"DTEND;TZID=America/New_York:20260903T140000",
+        b"RRULE:FREQ=WEEKLY;UNTIL=20261015T235959Z",
+    ),
+    vevent(
+        b"UID:moved-in@yale", b"SUMMARY:Reading group",
+        b"RECURRENCE-ID;TZID=America/New_York:20261001T130000",
+        b"DTSTART;TZID=America/New_York:20261203T130000", b"DTEND;TZID=America/New_York:20261203T140000",
+    ),
+)
+TERM = vevent(  # one event spanning the whole term, and so the week
+    b"UID:term@yale", b"SUMMARY:Fall term", b"DTSTART;VALUE=DATE:20260831", b"DTEND;VALUE=DATE:20261219",
+)
+RETREAT = vevent(  # said by a duration that runs into the week
+    b"UID:retreat@yale", b"SUMMARY:Retreat", b"DTSTART;TZID=America/New_York:20261120T090000", b"DURATION:P15D",
+)
+SHORT_CALL = vevent(  # and one that doesn't
+    b"UID:call@yale", b"SUMMARY:Call", b"DTSTART;TZID=America/New_York:20261101T090000", b"DURATION:PT1H",
+)
+GOOGLE_LIKE = vcalendar(
+    LONG_AGO, NEXT_YEAR, SEMINAR, LAST_YEARS_CLASS, *MOVED_OUT, *MOVED_IN, TERM, RETREAT, SHORT_CALL,
+)
+
+
+def unfiltered(data, window):
+    """What parse read before #220: the whole file, every event."""
+    with mock.patch.object(ical, "_near_window", side_effect=lambda data, *_: data):
+        return ical.parse(data, *window)
+
+
+class NearWindowTests(SimpleTestCase):
+    """Before reading the file, the events that can't reach the window are
+    left out (#220): a real Google Calendar of 5,027 events took longer to
+    read than Render gives a page. Reading the rest must give exactly what
+    reading everything gave."""
+
+    def test_events_that_cant_reach_the_week_are_left_out(self):
+        kept = ical._near_window(GOOGLE_LIKE, *WEEK)
+        for uid in (b"old@yale", b"later@yale", b"ended@yale", b"call@yale"):
+            self.assertNotIn(uid, kept)
+        for uid in (b"seminar@yale", b"moved-out@yale", b"term@yale", b"retreat@yale"):
+            self.assertIn(uid, kept)
+        # The reading group's ended series is left out, its moved meeting kept.
+        self.assertEqual(kept.count(b"UID:moved-in@yale"), 1)
+        self.assertIn(b"RECURRENCE-ID;TZID=America/New_York:20261001T130000", kept)
+
+    def test_the_week_reads_as_before(self):
+        events = parse(GOOGLE_LIKE, WEEK)
+        self.assertEqual(
+            [(event["uid"], event["start"]) for event in events],
+            [
+                ("term@yale", dt.datetime(2026, 8, 31, tzinfo=ET)),
+                ("retreat@yale", dt.datetime(2026, 11, 20, 9, 0, tzinfo=ET)),
+                ("seminar@yale", dt.datetime(2026, 12, 1, 16, 0, tzinfo=ET)),
+                # Reading group: its series ended in October, but this meeting moved here.
+                ("moved-in@yale", dt.datetime(2026, 12, 3, 13, 0, tzinfo=ET)),
+                # No team meeting: Wednesday's moved out of the week.
+            ],
+        )
+        self.assertEqual(events, unfiltered(GOOGLE_LIKE, WEEK))
+
+    def test_every_window_reads_the_same_with_or_without_leaving_events_out(self):
+        # Windows every 9 days, so they start on every weekday, from Aug 2025
+        # to Mar 2027, over this file and the one above, and with plain line
+        # endings instead of the format's CRLF.
+        for data in (GOOGLE_LIKE, FIXTURE, GOOGLE_LIKE.replace(b"\r\n", b"\n")):
+            day = dt.datetime(2025, 8, 1, 9, tzinfo=ET)
+            while day < dt.datetime(2027, 3, 1, tzinfo=ET):
+                window = (day, day + dt.timedelta(days=7))
+                with self.subTest(window=day.date(), lines=b"\r\n" in data):
+                    self.assertEqual(parse(data, window), unfiltered(data, window))
+                day += dt.timedelta(days=9)
+
+    def test_an_event_whose_dates_cant_be_read_is_left_for_the_parser(self):
+        odd = vevent(b"UID:odd@yale", b"SUMMARY:Odd", b"DTSTART:sometime in 2019")
+        # It started a month before the week, and might run into it.
+        unsure = vevent(
+            b"UID:unsure@yale", b"SUMMARY:Unsure",
+            b"DTSTART;TZID=America/New_York:20261101T090000", b"DTEND;TZID=America/New_York:when it's done",
+        )
+        kept = ical._near_window(vcalendar(odd, unsure, LONG_AGO), *WEEK)
+        self.assertIn(b"odd@yale", kept)
+        self.assertIn(b"unsure@yale", kept)
+        self.assertNotIn(b"old@yale", kept)
+
+    def test_a_years_long_calendar_shrinks_to_what_reaches_the_week(self):
+        years = [
+            vevent(
+                b"UID:day-%d@yale" % n, b"SUMMARY:Something",
+                b"DTSTART:%sT150000Z" % (dt.date(2020, 1, 1) + dt.timedelta(days=n)).strftime("%Y%m%d").encode(),
+                b"DTEND:%sT160000Z" % (dt.date(2020, 1, 1) + dt.timedelta(days=n)).strftime("%Y%m%d").encode(),
+            )
+            for n in range(2600)  # one a day, Jan 2020 to Feb 2027
+        ]
+        kept = ical._near_window(vcalendar(*years, SEMINAR), *WEEK)
+        # The days Dec 1 to 8, NEAR's two days either side, and the seminar.
+        self.assertEqual(kept.count(b"BEGIN:VEVENT"), 8 + 2 + 2 + 1)
+        self.assertIn(b"seminar@yale", kept)
+
+    def test_text_that_isnt_bytes_is_read_whole(self):
+        self.assertEqual(ical._near_window("BEGIN:VCALENDAR", *WEEK), "BEGIN:VCALENDAR")
+
+
 class FetchTests(SimpleTestCase):
     def answer(self, data=FIXTURE):
         response = mock.MagicMock()
