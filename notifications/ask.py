@@ -208,7 +208,7 @@ def _ask(record, now, decide):
     if trip is None:
         raise Unanswerable("there's no bus to catch for this trip right now")
     data = Looked(trips.watch_data([trip], now))
-    request, _ = trips._request(trip, data)
+    request, _, _ = trips._request(trip, data)
     if request is None:
         raise Unanswerable("there's no bus time to go by: the feed lists no bus and we have no prediction")
     data.seen.clear()  # picking the route read the times too; keep only what the agent looks up

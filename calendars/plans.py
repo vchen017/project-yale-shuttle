@@ -27,6 +27,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
+from django.db.models import Q
 from django.utils import timezone
 
 from buildings.search import search as building_search
@@ -86,15 +87,21 @@ def routes_running_at(start, now):
     the past HISTORY_WEEKS weeks. None when our history has no polls there —
     the caller then plans on the routes running now, as it did before."""
     local = timezone.localtime(start)
-    polls = set()
-    active = Counter()
+    # One query across all the weeks rather than one per week (#215): the
+    # when-to-leave page asks this per event, and every round trip is a hop
+    # to Neon. The weeks are 7 days apart, so no poll lands in two windows.
+    windows = Q()
     for week in range(1, HISTORY_WEEKS + 1):
         then = dt.datetime.combine(local.date() - dt.timedelta(days=7 * week), local.timetz())
-        rows = RouteStatus.objects.filter(polled_at__range=(then - SLOT, then + SLOT))
-        for polled_at, route_id, was_active in rows.values_list("polled_at", "route_id", "active"):
-            polls.add(polled_at)
-            if was_active:
-                active[route_id] += 1
+        windows |= Q(polled_at__range=(then - SLOT, then + SLOT))
+    polls = set()
+    active = Counter()
+    for polled_at, route_id, was_active in RouteStatus.objects.filter(windows).values_list(
+        "polled_at", "route_id", "active"
+    ):
+        polls.add(polled_at)
+        if was_active:
+            active[route_id] += 1
     if not polls:
         return None
     return {route_id for route_id, count in active.items() if count * 2 >= len(polls)}

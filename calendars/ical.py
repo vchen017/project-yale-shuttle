@@ -12,7 +12,10 @@ way transit patches the Downtowner feed, or pass the file's bytes straight to
 """
 
 import datetime as dt
-from urllib.request import urlopen
+import ipaddress
+import socket
+from urllib.parse import urlparse
+from urllib.request import HTTPRedirectHandler, build_opener
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -22,10 +25,46 @@ import recurring_ical_events
 ET = ZoneInfo("America/New_York")
 TIMEOUT = 5  # seconds, the same as the other outside calls
 WINDOW_DAYS = 7  # imported ahead; the when-to-leave page looks at 24 hours
+SCHEMES = ("http", "https")  # what a calendar address may use (#215)
 
 
 class CalendarUnavailable(Exception):
     """The calendar's server didn't answer, or what it sent isn't a calendar."""
+
+
+class _WebRedirects(HTTPRedirectHandler):
+    """A redirect is followed only to another web address (#215): urllib
+    would otherwise chase a Location header to file://, or back into the
+    network the server sits on."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlparse(newurl).scheme.lower() not in SCHEMES:
+            raise CalendarUnavailable("that address redirects somewhere we can't follow")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = build_opener(_WebRedirects())
+
+
+def urlopen(url, timeout=TIMEOUT):
+    """The calendar at the address, opened only where it's safe (#215): the
+    server fetches what riders paste, so the address must be a web one whose
+    host resolves on the public internet — no other scheme, no loopback, no
+    office network. Tests patch this the same way transit patches the feed."""
+    scheme = urlparse(url).scheme.lower()
+    if scheme not in SCHEMES:
+        raise CalendarUnavailable(f"only {' and '.join(SCHEMES)} addresses are fetched, not {scheme or 'that'}")
+    host = urlparse(url).hostname
+    if not host:
+        raise CalendarUnavailable("that address has no host in it")
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        raise CalendarUnavailable(f"we couldn't look up {host}") from None
+    for address in addresses:
+        if not ipaddress.ip_address(address).is_global:
+            raise CalendarUnavailable(f"{host} is not a public address, so we won't fetch it")
+    return _opener.open(url, timeout=timeout)
 
 
 def fetch(url):
