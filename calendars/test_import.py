@@ -133,3 +133,43 @@ class FetchTests(SimpleTestCase):
         with mock.patch("calendars.ical.urlopen", side_effect=URLError("down")):
             with self.assertRaises(ical.CalendarUnavailable):
                 ical.fetch("https://example.com/calendar.ics")
+
+    def test_only_web_addresses_are_fetched(self):
+        # The server fetches what riders paste (#215): another scheme would
+        # have urllib read a file:// path outright.
+        for url in ("file:///etc/hosts", "ftp://example.com/calendar.ics", "webcal://example.com/calendar.ics"):
+            with self.subTest(url=url):
+                with self.assertRaises(ical.CalendarUnavailable):
+                    ical.fetch(url)
+
+    def test_a_host_resolving_off_the_public_internet_is_refused(self):
+        # No DNS is consulted: the guard's idea of the host's addresses is
+        # patched, and a loopback or office-network answer is refused before
+        # anything is opened (#215).
+        info = [(2, 1, 6, "", ("127.0.0.1", 0)), (2, 1, 6, "", ("10.0.0.5", 0))]
+        with mock.patch("calendars.ical.socket.getaddrinfo", return_value=info):
+            with self.assertRaises(ical.CalendarUnavailable):
+                ical.urlopen("https://calendar.example.com/calendar.ics")
+
+    def test_a_host_that_doesnt_resolve_is_unreachable(self):
+        with mock.patch("calendars.ical.socket.getaddrinfo", side_effect=OSError("no DNS")):
+            with self.assertRaises(ical.CalendarUnavailable):
+                ical.fetch("https://calendar.example.com/calendar.ics")
+
+    def test_a_public_host_passes_the_guard_to_the_opener(self):
+        info = [(2, 1, 6, "", ("140.82.121.4", 0))]
+        with mock.patch("calendars.ical.socket.getaddrinfo", return_value=info):
+            with mock.patch("calendars.ical._opener") as opener:
+                ical.urlopen("https://calendar.example.com/calendar.ics", timeout=ical.TIMEOUT)
+        opener.open.assert_called_once_with("https://calendar.example.com/calendar.ics", timeout=ical.TIMEOUT)
+
+    def test_a_redirect_off_the_web_is_not_followed(self):
+        handler = ical._WebRedirects()
+        with self.assertRaises(ical.CalendarUnavailable):
+            handler.redirect_request(mock.Mock(), mock.Mock(), 302, "Found", {}, "file:///etc/hosts")
+        try:  # a web redirect is left to urllib's own handler
+            handler.redirect_request(mock.Mock(), mock.Mock(), 302, "Found", {}, "https://example.com/b.ics")
+        except ical.CalendarUnavailable:
+            self.fail("a web redirect should be followed")
+        except Exception:
+            pass  # urllib's handler may mind the mock request; that's its business

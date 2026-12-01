@@ -1,11 +1,13 @@
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from html.parser import HTMLParser
 from io import StringIO
 from pathlib import Path
+from unittest import skipUnless
 
 import yaml
 from django.conf import settings
@@ -151,6 +153,7 @@ class ResetTests(TestCase):
         self.assertEqual(stats["thanks"], {"impressions": 0, "clicks": 0})
 
 
+@skipUnless(shutil.which("bash"), "runs a GitHub Actions step script, which needs bash on PATH (#215)")
 class ResetWorkflowTests(SimpleTestCase):
     """The Actions button that runs reset_abtest on one site (#47)."""
 

@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.utils.formats import time_format
 from django.views.decorators.http import require_POST, require_safe
 
+from core.dates import parse_date_range
 from transit import downtowner
 
 from . import accuracy, reports
@@ -104,22 +105,4 @@ def _range(request):
     the last seven days. A bad or oversized range falls back to the default
     with a message."""
     today = timezone.localdate()
-    default_start, default_end = today - dt.timedelta(days=6), today
-    start, end = _date(request.GET.get("from")), _date(request.GET.get("to"))
-    if start is None and request.GET.get("from"):
-        return default_start, default_end, "Use YYYY-MM-DD dates, like 2026-11-10."
-    if end is None and request.GET.get("to"):
-        return default_start, default_end, "Use YYYY-MM-DD dates, like 2026-11-16."
-    start, end = start or default_start, end or default_end
-    if start > end:
-        return default_start, default_end, "'From' is after 'To'."
-    if (end - start).days >= accuracy.MAX_RANGE_DAYS:
-        return default_start, default_end, f"Pick at most {accuracy.MAX_RANGE_DAYS} days at a time."
-    return start, end, None
-
-
-def _date(value):
-    try:
-        return dt.date.fromisoformat(value) if value else None
-    except ValueError:
-        return None
+    return parse_date_range(request, today - dt.timedelta(days=6), today, accuracy.MAX_RANGE_DAYS)

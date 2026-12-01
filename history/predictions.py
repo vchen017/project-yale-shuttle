@@ -824,8 +824,12 @@ def evaluate(holdout_modulus=3, stride=2, days=HISTORY_DAYS, now=None):
                 last_arrival = _last_arrival_before(moments, query_at)
                 # The history layer's answer, scored on its own further down:
                 # it is what runs when no poll is fresh, and, where it agrees
-                # a countdown the bus is far out, what ours is (#154).
-                history = _predict_history(profiles.get(pair), query_at, last_arrival)
+                # a countdown the bus is far out, what ours is (#154). A pair
+                # with no learned profile — no training rows survived the
+                # holdout — has no history answer, as accuracy() guards
+                # (#215); without the guard a manual run crashes here.
+                profile = profiles.get(pair)
+                history = _predict_history(profile, query_at, last_arrival) if profile is not None else None
                 ours = _blended(
                     pair[0],
                     _shown_fresh(shown_times.get(pair, []), shown_values.get(pair, []), query_at),

@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.utils.formats import time_format
 from django.views.decorators.http import require_POST, require_safe
 
+from core.dates import parse_date_range
 from transit.downtowner import FeedUnavailable
 from transit.network import DEFAULT_COLOR, network
 
@@ -60,25 +61,9 @@ def _range(request):
     """(start, end, error): the Eastern date range to show, defaulting to the
     last 28 days. A bad or oversized range falls back to it with a message."""
     today = timezone.localdate()
-    default_start, default_end = today - TYPICAL_WINDOW + dt.timedelta(days=1), today
-    start, end = _date(request.GET.get("from")), _date(request.GET.get("to"))
-    if start is None and request.GET.get("from"):
-        return default_start, default_end, "Use YYYY-MM-DD dates, like 2026-11-10."
-    if end is None and request.GET.get("to"):
-        return default_start, default_end, "Use YYYY-MM-DD dates, like 2026-11-16."
-    start, end = start or default_start, end or default_end
-    if start > end:
-        return default_start, default_end, "'From' is after 'To'."
-    if (end - start).days >= MAX_SUMMARY_DAYS:
-        return default_start, default_end, f"Pick at most {MAX_SUMMARY_DAYS} days at a time."
-    return start, end, None
-
-
-def _date(value):
-    try:
-        return dt.date.fromisoformat(value) if value else None
-    except ValueError:
-        return None
+    return parse_date_range(
+        request, today - TYPICAL_WINDOW + dt.timedelta(days=1), today, MAX_SUMMARY_DAYS
+    )
 
 
 @login_required

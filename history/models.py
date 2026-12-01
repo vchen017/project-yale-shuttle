@@ -91,7 +91,13 @@ class BusPosition(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["poll", "bus_id"], name="unique_bus_per_poll"),
         ]
-        indexes = [models.Index(fields=["route_id", "polled_at"])]
+        indexes = [
+            models.Index(fields=["route_id", "polled_at"]),
+            # detours/jobs.py record_usual_shapes ranges over polled_at with a
+            # last_update filter and orders by it (#215): the route-led index
+            # doesn't serve that scan.
+            models.Index(fields=["polled_at"]),
+        ]
 
     def __str__(self):
         return f"{self.bus_name} on route {self.route_id} at {self.polled_at:%H:%M}"
