@@ -51,7 +51,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from assistant.agent import decide_with_tools
-from assistant.decide import Decision
+from assistant.decide import NO_LATER_BUS, Decision
 from assistant.tools import DataSource, TripRequest
 from calendars import plans
 from calendars.models import Event
@@ -181,8 +181,10 @@ class WatchData(DataSource):
         down — that bus's time plus the usual gap after a bus at this stop
         in the recorded history. The invented one is refused when it would
         land past the latest arrival the route has ever been recorded to
-        run: at the end of service there is no next bus to promise (#214).
-        None when neither can tell."""
+        run: at the end of service there is no next bus to promise (#214),
+        and NO_LATER_BUS says so, not None — None (#203) means nobody can
+        tell, which would hold the very alert end of service calls for (the
+        review of #218). None when neither can tell."""
         minutes, countdown = self._ours(trip)
         if minutes is None:
             return None
@@ -200,7 +202,7 @@ class WatchData(DataSource):
         invented = minutes + round(gap)
         last = self.history.last_arrival(trip.route_id, trip.stop_id)
         if last is not None and _past_every_recorded_run(self.now + dt.timedelta(minutes=invented), last):
-            return None  # past the last bus the route has ever run (#214)
+            return NO_LATER_BUS  # past the last bus the route has ever run (#214)
         return invented
 
     def _ours(self, trip):

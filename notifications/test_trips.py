@@ -13,7 +13,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from assistant.decide import DONT_NOTIFY, Decision
+from assistant.decide import DONT_NOTIFY, NO_LATER_BUS, Decision
 from calendars import plans
 from calendars.models import Calendar, Event
 from crowding.models import CrowdReport
@@ -444,8 +444,10 @@ class WatchTests(TestCase):
         """#214: with no later bus in the feed, "picked + usual gap" makes up
         a bus — right mid-service, a phantom at the end of it. When the
         invention lands past the latest arrival the route has ever been
-        recorded to run, there is no next bus to promise: None. Just inside
-        it, the invention stands."""
+        recorded to run, there is no next bus to promise: NO_LATER_BUS, not
+        None, which (#203) would mean nobody can tell and hold the very
+        alert end of service calls for (the review of #218). Just inside it,
+        the invention stands."""
         request = trips.TripRequest(route="Blue", stop="Grove St", needed_at=START + dt.timedelta(minutes=80),
                                     walking_minutes=WALK, route_id=1, stop_id=10)
         history = mock.Mock()
@@ -457,7 +459,7 @@ class WatchTests(TestCase):
             # The route has never run past 70 minutes from now: the invented
             # bus, 71 out, is past it.
             history.last_arrival.return_value = START + dt.timedelta(minutes=70)
-            self.assertIsNone(data.following_minutes(request))
+            self.assertEqual(data.following_minutes(request), NO_LATER_BUS)
             # It ran until 11:59 PM once: 71 minutes out is inside that.
             history.last_arrival.return_value = START + dt.timedelta(minutes=72)
             self.assertEqual(data.following_minutes(request), 12 + 59)
@@ -467,7 +469,11 @@ class WatchTests(TestCase):
         bus in 10, so 65 minutes to spare. The feed lists only that bus. When
         history says the next comes an hour after it, 5 minutes before the
         class, this is the last good bus and the model's yes stands. When the
-        next comes 20 minutes after, there's still time for it: held back."""
+        next comes 20 minutes after, there's still time for it: held back.
+        And when that bus is also the latest arrival the route has ever been
+        recorded to run, the invented next one is refused (#214) — which means
+        there is no bus after it tonight (the review of #218), so the alert
+        still goes out; on the old refusal-as-None it was held."""
         self.lecture(minutes_away=75)
         bus = Bus(self.clock, arrives=START + dt.timedelta(minutes=10))
         answer = json.dumps({"notify": True, "notify_at": START.isoformat(),
@@ -475,12 +481,14 @@ class WatchTests(TestCase):
         look = {"content": None, "tool_calls": [
             {"id": "call-1", "type": "function", "function": {"name": "get_our_prediction", "arguments": "{}"}}
         ]}
-        for gap, alerted in ((60, True), (20, False)):
-            with self.subTest(gap=gap):
+        for gap, alerted, last_arrival in ((60, True, None), (20, False, None),
+                                           (60, True, START + dt.timedelta(minutes=10))):
+            with self.subTest(gap=gap, last_arrival=last_arrival):
                 loaded = trips.load_trips(START)
                 data = trips.watch_data(loaded, START)
                 with mock.patch.object(trips.downtowner, "etas", side_effect=bus.etas), \
                      mock.patch.object(data.history, "minutes_after", return_value=gap), \
+                     mock.patch.object(data.history, "last_arrival", return_value=last_arrival), \
                      mock.patch("assistant.openrouter.chat_message", side_effect=[look, {"content": answer}]):
                     self.assertEqual(trips.check(loaded, START, data), 1)
                 self.assertEqual(loaded[0].decision is not None, alerted)

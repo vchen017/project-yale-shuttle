@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 from transit.downtowner import FeedUnavailable
 
-from .decide import _local
+from .decide import NO_LATER_BUS, _local
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,8 @@ class DataSource:
     def following_minutes(self, trip):
         """Minutes until the route's bus after the one predicted_minutes is
         about, which says whether that one is the rider's last good bus
-        (#203). None when the source can't tell, the default: then nothing
+        (#203). NO_LATER_BUS when it can tell there is none tonight (#214);
+        None when the source can't tell at all, the default: then nothing
         changes."""
         return None
 
@@ -149,7 +150,7 @@ class ToolBox:
         self.official = None  # arrival datetime, once get_official_arrival found one
         self.predicted = None
         self.spare = 0  # minutes to spare at the stop that our prediction's time to leave keeps (#155)
-        self.following = None  # the route's bus after this one, once an arrival tool found it (#203)
+        self.following = None  # the route's bus after this one once an arrival tool found it (#203), or NO_LATER_BUS (#214)
 
     @property
     def leave_by(self):
@@ -209,15 +210,20 @@ class ToolBox:
         if spare:
             result["minutes_to_spare"] = spare
         after = self._after()
-        if after:
+        if not after:
+            pass
+        elif "no_bus_after_this_one_tonight" in after:
+            result.update(after)  # the night's last bus: it says so in place — no "next bus" key to contradict it (#214)
+        else:
             result["next_bus_after_this_one"] = after
         return result, arrival
 
     def _after(self):
         """The route's bus after this one, for the arrival tools: when it reaches the stop, and its
         minutes to the deadline. A rule in code holds back an alert for a rider with an hour or more
-        to spare, unless this says the bus after theirs comes too late (#203). None when the source
-        can't tell, or fails: the arrival answers either way."""
+        to spare, unless this says the bus after theirs comes too late — or that there is none
+        tonight (#214), which says it just as surely. None when the source can't tell, or fails:
+        the arrival answers either way."""
         try:
             minutes = self.data.following_minutes(self.trip)
         except Exception:  # an extra the arrival doesn't depend on
@@ -225,6 +231,9 @@ class ToolBox:
             return None
         if minutes is None:
             return None
+        if minutes == NO_LATER_BUS:
+            self.following = NO_LATER_BUS
+            return {"no_bus_after_this_one_tonight": True}
         self.following = self.now + timedelta(minutes=minutes)
         gap = round((self.trip.needed_at - self.following).total_seconds() / 60)
         return {"arrival": _local(self.following), "minutes_from_arrival_to_deadline": gap}
