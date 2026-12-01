@@ -90,6 +90,7 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   | Nov 29, 2026 | first | 12 of 22 | 16 of 22 |
   | Nov 29, 2026 | numbered rules, room figure, 12-hour times, quiet rule held in code ([#201](https://github.com/vchen017/project-yale-shuttle/issues/201)) | **22 of 22** | **21 of 22** |
   | Dec 1, 2026 | same prompt, on the 26-case set (four overnight cases, AM/PM check) ([#158](https://github.com/vchen017/project-yale-shuttle/issues/158)) | **26 of 26** | 22 of 26 |
+| Dec 1, 2026 | same prompt, alert times moved and riders with little room told in code ([#223](https://github.com/vchen017/project-yale-shuttle/issues/223)) | **26 of 26** | **26 of 26** |
 
   Real recorded trips (Dec 1, 2026, same model; 30 trips from Nov 21, 24 and 30,
   `evaluate_assistant --replay --since 2026-11-21 --until 2026-12-02`, with `--agent`
@@ -102,7 +103,40 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   | Agent | 14 | 57% (8 of 14) | 64% (9 of 14) |
   | Always alert | 30 | 63% (19 of 30) | 100% (14 of 14) |
 
-  Read: the on-time rate is set mostly by how right the arrival times are, not by the
+  After the fix in [#223](https://github.com/vchen017/project-yale-shuttle/issues/223) (same model, same command, same 30 trips, plus a run on 60):
+
+  | | Trips | Alerts | On time | Told, of those who needed it |
+  |---|---|---|---|---|
+  | One-shot | 30 | 18 | 56% (10 of 18) | 93% (13 of 14) |
+  | Agent | 30 | 16 | 62% (10 of 16) | 86% (12 of 14) |
+  | One-shot | 60 | 30 | 60% (18 of 30) | 85% (23 of 27) |
+  | Agent | 60 | 29 | 59% (17 of 29) | 85% (23 of 27) |
+
+  The agent went from 64% told to 86% on the same 30 trips. The misses left are
+  riders the feed and our prediction said had room, whose real bus came sooner than
+  shown: of the 27 who needed telling in the 60 trips, 22 had a shown time that
+  already said under 15 minutes, and the AI tells all of those (the code does, when
+  the model says no). The other 5 are errors in the arrival times, not the AI's. The
+  on-time rate did not move: it is set by those times.
+
+  Fresh trips, not used to find or fix anything (Dec 1, 2026): the 60 trips above were
+  the ones the fix was built on, so 45 more were drawn from the same held-out days
+  (Nov 21, 24 and 30), excluding those 60, with every deadline moved 3 minutes. The
+  fix did not carry over as well as the numbers above suggest:
+
+  | | Trips | Alerts | On time | Told, of those who needed it |
+  |---|---|---|---|---|
+  | One-shot | 45 | 17 | 71% (12 of 17) | 75% (15 of 20) |
+  | Agent | 45 | 19 | 79% (15 of 19) | 80% (16 of 20) |
+  | Always alert | 45 | 45 | 87% (39 of 45) | 100% (20 of 20) |
+
+  So 75 to 80% told is the number to quote, not 85 to 93%. Nov 27, the one other held-out
+  day, has no ETA rows in the recorded data, so no unseen day was available. Rerun:
+  draw trips with `replay.replayed_cases(...)`, drop those in the first 60.
+  The always-alert row is higher on both columns, so an AI that says "no" is costing
+  riders: the prompt still talks the model out of alerts for riders who needed one.
+
+  Before #223, read: the on-time rate is set mostly by how right the arrival times are, not by the
   AI, so it can't beat the always-alert row by much; 30 trips and 14 to 19 alerts
   also leave a wide margin. What the AI controls is who gets told, and that is where
   it falls short. The agent missed 5 of the 14 riders who needed telling: in one the

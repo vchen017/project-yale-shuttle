@@ -164,7 +164,6 @@ MALFORMED = {
     "a time with no offset": '{"notify": true, "notify_at": "2026-11-16T08:00:00", "message": "hi"}',
     "a time that isn't a time": '{"notify": true, "notify_at": "soon", "message": "hi"}',
     "a time that isn't text": '{"notify": true, "notify_at": 830, "message": "hi"}',
-    "a time after the rider's deadline": '{"notify": true, "notify_at": "2026-12-31T23:00:00-05:00", "message": "hi"}',
     "a message that isn't text": '{"notify": true, "notify_at": "2026-11-16T08:00:00-05:00", "message": 7}',
 }
 
@@ -258,7 +257,13 @@ class ScoreReportTests(SimpleTestCase):
         return out.getvalue()
 
     def test_a_model_that_never_notifies_misses_exactly_the_cases_that_need_one(self):
-        needs_one = sum(c["expect"] is True for c in evals.CASES)
+        # A rider the bus leaves under 15 minutes is told in code even when the model says no (#223), so
+        # the misses are the riders who should be told and have more room than that.
+        needs_one = sum(
+            c["expect"] is True
+            and not decide.must_tell(c["trip"].needed_at, c["trip"].predicted_arrival or c["trip"].official_arrival)
+            for c in evals.CASES
+        )
         output = self.run_with(lambda case: evals.QUIET)
         self.assertIn(f"{len(evals.CASES) - needs_one}/{len(evals.CASES)} passed", output)
         self.assertEqual(output.count("FAIL  "), needs_one)

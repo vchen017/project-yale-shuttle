@@ -5,6 +5,7 @@ the network."""
 
 import io
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 from urllib.error import URLError
@@ -72,10 +73,10 @@ def answers(data):
 LOOK_EVERYTHING_UP = asks(call("a", "get_trip"), call("b", "get_official_arrival"), call("c", "get_our_prediction"))
 
 
-def decide(replies, data=None, **kwargs):
+def decide(replies, data=None, trip=TRIP, **kwargs):
     """Run the agent with these model replies, one per model turn. Returns (decision, the mock)."""
     with mock.patch("assistant.agent.openrouter.chat_message", side_effect=replies) as chat:
-        decision = agent.decide_with_tools(TRIP, data or FakeData(), now=NOW, **kwargs)
+        decision = agent.decide_with_tools(trip, data or FakeData(), now=NOW, **kwargs)
     return decision, chat
 
 
@@ -297,8 +298,29 @@ class AgentTests(SimpleTestCase):
         self.assertEqual(results["b"]["arrival"], "2026-11-16T08:45-05:00")
         self.assertEqual(results["c"]["leave_for_the_stop_by"], "2026-11-16T08:40-05:00")
 
-    def test_a_no_is_a_no(self):
-        decision, _ = decide([LOOK_EVERYTHING_UP, answers(QUIET)])
+    def test_a_no_is_a_no_when_the_rider_has_room(self):
+        plenty = replace(TRIP, needed_at=datetime(2026, 11, 16, 11, 0, tzinfo=EST))  # bus 8:50: 130 minutes
+        decision, _ = decide([LOOK_EVERYTHING_UP, answers(QUIET)], trip=plenty)
+        self.assertEqual(decision, DONT_NOTIFY)
+
+    def test_a_no_for_a_rider_the_bus_leaves_under_15_minutes_is_a_notification_anyway(self):
+        # Our bus at 8:50, the rider due at 9:00: 10 minutes. The model stayed quiet in a real run (#223).
+        with self.assertLogs("assistant.agent", "INFO"):
+            decision, _ = decide([LOOK_EVERYTHING_UP, answers(QUIET)])
+        self.assertTrue(decision.notify)
+        self.assertEqual(decision.message, "Blue reaches Grove Street at 8:50 AM. Leave by 8:40 AM.")
+        self.assertEqual(decision.notify_at, datetime(2026, 11, 16, 8, 30, tzinfo=EST))  # 10 min before leaving
+
+    def test_a_no_for_a_bus_after_the_deadline_says_so(self):
+        late = replace(TRIP, needed_at=datetime(2026, 11, 16, 8, 40, tzinfo=EST))
+        with self.assertLogs("assistant.agent", "INFO"):
+            decision, _ = decide([LOOK_EVERYTHING_UP, answers(QUIET)], trip=late)
+        self.assertTrue(decision.notify)
+        self.assertEqual(decision.message, "Blue reaches Grove Street at 8:50 AM, after your 8:40 AM. You may be late.")
+        self.assertEqual(decision.notify_at, datetime(2026, 11, 16, 8, 30, tzinfo=EST))  # before the 8:40 deadline
+
+    def test_a_no_stands_when_there_is_no_arrival_time_to_judge_by(self):
+        decision, _ = decide([LOOK_EVERYTHING_UP, answers(QUIET)], FakeData(down=True, predicted=None))
         self.assertEqual(decision, DONT_NOTIFY)
 
     def test_it_can_ask_for_more_in_a_second_round(self):
@@ -308,24 +330,37 @@ class AgentTests(SimpleTestCase):
         self.assertTrue(decision.notify)
         self.assertEqual(chat.call_count, 3)
 
-    def test_a_notification_after_the_rider_has_to_leave_is_refused(self):
-        # Our prediction (8:50) minus a 10-minute walk: 8:40. 8:41 is too late, though it's before 9:00.
+    def test_a_notification_after_the_rider_has_to_leave_is_moved_not_refused(self):
+        # Our prediction (8:50) minus a 10-minute walk: 8:40. 8:41 is too late, though it's before 9:00,
+        # so it goes out 10 minutes before the time to leave (#223).
         late = {**GOOD, "notify_at": "2026-11-16T08:41:00-05:00"}
-        with self.assertLogs("assistant.agent", "WARNING") as logs:
-            decision, _ = decide([LOOK_EVERYTHING_UP, answers(late)])
-        self.assertEqual(decision, DONT_NOTIFY)
-        self.assertIn("after the rider has to leave", logs.output[0])
+        decision, _ = decide([LOOK_EVERYTHING_UP, answers(late)])
+        self.assertTrue(decision.notify)
+        self.assertEqual(decision.notify_at, datetime(2026, 11, 16, 8, 30, tzinfo=EST))
+        self.assertEqual(decision.message, GOOD["message"])  # the model's words stay
+
+    def test_an_alert_time_after_the_deadline_for_a_late_bus_is_moved_before_the_deadline(self):
+        # Our bus at 8:50, the rider due at 8:40: the model set 8:44 (the bus minus the walk).
+        late = replace(TRIP, needed_at=datetime(2026, 11, 16, 8, 40, tzinfo=EST))
+        after = {**GOOD, "notify_at": "2026-11-16T08:44:00-05:00"}
+        decision, _ = decide([LOOK_EVERYTHING_UP, answers(after)], trip=late)
+        self.assertEqual(decision.notify_at, datetime(2026, 11, 16, 8, 30, tzinfo=EST))
+
+    def test_a_time_far_in_the_future_is_moved_too(self):
+        decision, _ = decide([LOOK_EVERYTHING_UP, answers({**GOOD, "notify_at": "2026-12-31T23:00:00-05:00"})])
+        self.assertEqual(decision.notify_at, datetime(2026, 11, 16, 8, 30, tzinfo=EST))
 
     def test_leaving_exactly_on_time_is_fine(self):
         on_time = {**GOOD, "notify_at": "2026-11-16T08:40:00-05:00"}
         self.assertTrue(decide([LOOK_EVERYTHING_UP, answers(on_time)])[0].notify)
 
     def test_the_time_is_judged_against_what_the_tools_said_not_what_the_model_claims(self):
-        # It looked up only the official time (8:45, leave by 8:35), so 8:38 is too late, whatever it says.
+        # It looked up only the official time (8:45, leave by 8:35), so 8:38 is too late, whatever it says:
+        # moved to 10 minutes before 8:35.
         only_official = asks(call("b", "get_official_arrival"))
         late = {**GOOD, "notify_at": "2026-11-16T08:38:00-05:00"}
-        with self.assertLogs("assistant.agent", "WARNING"):
-            self.assertEqual(decide([only_official, answers(late)])[0], DONT_NOTIFY)
+        decision, _ = decide([only_official, answers(late)])
+        self.assertEqual(decision.notify_at, datetime(2026, 11, 16, 8, 25, tzinfo=EST))
 
     def test_without_an_arrival_time_it_never_notifies(self):
         cases = {
@@ -353,7 +388,6 @@ class AgentTests(SimpleTestCase):
             "message too long": json.dumps({**GOOD, "message": "x" * 161}),
             "time that isn't a time": json.dumps({**GOOD, "notify_at": "soon"}),
             "time without an offset": json.dumps({**GOOD, "notify_at": "2026-11-16T08:35:00"}),
-            "after the rider must be there": json.dumps({**GOOD, "notify_at": "2026-11-16T09:30:00-05:00"}),
             "no content": None,
             "empty": "",
         }
