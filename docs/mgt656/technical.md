@@ -61,6 +61,22 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   PASS/FAIL per case and how many decisions match (`--agent` runs them through
   the tool-using agent instead). An unreachable model is reported as an error,
   not scored as a decision, so an outage can't look like a result.
+- **Real recorded trips** ([#158](https://github.com/vchen017/project-yale-shuttle/issues/158)): `evaluate_assistant --replay` also asks the
+  model about real trips from the recorded history (`assistant/replay.py`): moments a
+  rider could have asked, on the days the accuracy dashboard holds out, with the
+  arrival times the feed and our predictions gave then. Only the rider's deadline
+  and walk are made up, from fixed values around the bus's real arrival, so every
+  run replays the same trips. It reports the **on-time rate** of the alerts (the
+  bus reached the stop no earlier than the rider's planned arrival, give or take 2
+  minutes, as the dashboard scores the trip-watch alerts) and how many of the
+  riders the real bus left under 15 minutes were **told**. Run it after loading
+  history: `python manage.py import_history --since 2026-11-21`, then
+  `OPENROUTER_API_KEY=... python manage.py evaluate_assistant --replay --since
+  2026-11-21 --until 2026-12-01 --trips 30` (add `--agent` for the agent). The
+  invented set also has four overnight cases (midnight to 6 AM, including a
+  prediction that points at the next evening's bus) and fails any message that
+  writes a time without AM or PM, like "15:47". The replay's own tests use a small
+  fixture history and a mocked model.
 - **Pull requests:** [#66](https://github.com/vchen017/project-yale-shuttle/pull/66) (the one-shot decision, [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)),
   [#115](https://github.com/vchen017/project-yale-shuttle/pull/115) (the tool-using agent, [#28](https://github.com/vchen017/project-yale-shuttle/issues/28)) and [#141](https://github.com/vchen017/project-yale-shuttle/pull/141) (the
   22-case set and its tests, [#39](https://github.com/vchen017/project-yale-shuttle/issues/39)).
@@ -87,6 +103,8 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   lists no later bus, from the recorded gaps between buses
   ([#203](https://github.com/vchen017/project-yale-shuttle/issues/203)). The one agent miss is a late bus where the model put its alert
   after the rider's deadline, which our check refuses.
+  These scores were taken on the first 22 cases, before the overnight cases and the
+  AM/PM check were added (26 cases now); they need rerunning with a key.
   **Read these with care:** the prompt was tuned while looking at these same 22
   cases, so the score is optimistic. The real test is the recorded trips from
   [#158](https://github.com/vchen017/project-yale-shuttle/issues/158).

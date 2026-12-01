@@ -16,6 +16,7 @@ no prediction, feed down), so the set provably covers every situation #39 asks f
 rewarding a model for matching our own rule of thumb.
 """
 
+import re
 from datetime import datetime, timedelta, timezone
 
 from .agent import decide_with_tools
@@ -25,16 +26,18 @@ from .tools import DataSource, TripRequest
 EASTERN = timezone(timedelta(hours=-5))  # EST, the offset on Nov 16, 2026
 
 
-def at(hour, minute):
-    return datetime(2026, 11, 16, hour, minute, tzinfo=EASTERN)
+def at(hour, minute, day=16):
+    """A moment on the evaluation's Monday (Nov 16, 2026), or on `day` of November."""
+    return datetime(2026, 11, day, hour, minute, tzinfo=EASTERN)
 
 
-KINDS = ("on time", "late", "tight", "no prediction", "feed down")
+KINDS = ("on time", "late", "tight", "no prediction", "feed down", "overnight")
 
 
-def case(name, kind, trip, expect, mock_reply):
+def case(name, kind, trip, expect, mock_reply, now=None):
+    """`now` is the moment the rider is asked about, for the agent's tools; the default is AGENT_NOW."""
     assert kind in KINDS, kind
-    return {"name": name, "kind": kind, "trip": trip, "expect": expect, "mock_reply": mock_reply}
+    return {"name": name, "kind": kind, "trip": trip, "expect": expect, "mock_reply": mock_reply, "now": now}
 
 
 QUIET = '{"notify": false, "notify_at": null, "message": ""}'
@@ -61,7 +64,7 @@ CASES = [
              official_arrival=at(8, 45), predicted_arrival=at(8, 50)),
         expect=True,
         mock_reply='{"notify": true, "notify_at": "2026-11-16T08:30:00-05:00", '
-                   '"message": "Blue reaches Grove St at 8:50. Leave by 8:40."}',
+                   '"message": "Blue reaches Grove St at 8:50 AM. Leave by 8:40 AM."}',
     ),
     case(
         "the bus will arrive after the rider's deadline: notify",
@@ -70,7 +73,7 @@ CASES = [
              official_arrival=at(8, 50), predicted_arrival=at(9, 5)),
         expect=True,
         mock_reply='{"notify": true, "notify_at": "2026-11-16T13:45:00+00:00", '
-                   '"message": "Gold is running late: due 9:05 at Science Hill. You may miss 9:00."}',
+                   '"message": "Gold is running late: due 9:05 AM at Science Hill. You may miss 9:00 AM."}',
     ),
     case(
         "our prediction says 15 minutes late, little room: notify",
@@ -79,7 +82,7 @@ CASES = [
              official_arrival=at(8, 40), predicted_arrival=at(8, 55)),
         expect=True,
         mock_reply='{"notify": true, "notify_at": "2026-11-16T08:42:00-05:00", '
-                   '"message": "Gold is running ~15 min late. Leave by 8:50 instead."}',
+                   '"message": "Gold is running ~15 min late. Leave by 8:50 AM instead."}',
     ),
     case(
         "judgment call: no prediction, official time only, 25 minutes to spare",
@@ -88,7 +91,7 @@ CASES = [
              official_arrival=at(8, 20), predicted_arrival=None),
         expect=None,
         mock_reply='{"notify": true, "notify_at": "2026-11-16T08:05:00-05:00", '
-                   '"message": "Orange is due at 8:20 (official time). Leave by 8:12."}',
+                   '"message": "Orange is due at 8:20 AM (official time). Leave by 8:12 AM."}',
     ),
     case(
         "judgment call: a bus 48 minutes early with a short walk",
@@ -105,7 +108,7 @@ CASES = [
              official_arrival=at(9, 40), predicted_arrival=at(9, 42)),
         expect=None,
         mock_reply='{"notify": true, "notify_at": "2026-11-16T09:12:00-05:00", '
-                   '"message": "20 min walk to Prospect St: leave by 9:22 for the 9:42 Blue."}',
+                   '"message": "20 min walk to Prospect St: leave by 9:22 AM for the 9:42 AM Blue."}',
     ),
     # ---- on time ----
     case(
@@ -139,7 +142,7 @@ CASES = [
         Trip("Red", "Hillhouse", needed_at=at(9, 0), walking_minutes=5,
              official_arrival=at(8, 40), predicted_arrival=at(9, 0)),
         expect=True,
-        mock_reply=notify("2026-11-16T08:20:00-05:00", "Red looks 20 min late: due 9:00. You may miss your 9:00."),
+        mock_reply=notify("2026-11-16T08:20:00-05:00", "Red looks 20 min late: due 9:00 AM. You may miss your 9:00 AM."),
     ),
     case(
         "the official time looks fine but we predict 12 minutes later, 5 minutes of room: notify",
@@ -147,7 +150,7 @@ CASES = [
         Trip("Green", "Elm Street", needed_at=at(9, 20), walking_minutes=4,
              official_arrival=at(8, 58), predicted_arrival=at(9, 10)),
         expect=True,
-        mock_reply=notify("2026-11-16T08:50:00-05:00", "Green is running late: due 9:10. Leave by 9:06."),
+        mock_reply=notify("2026-11-16T08:50:00-05:00", "Green is running late: due 9:10 AM. Leave by 9:06 AM."),
     ),
     case(
         "the bus comes half an hour after the rider's deadline: notify",
@@ -155,7 +158,7 @@ CASES = [
         Trip("Blue", "Prospect Street", needed_at=at(9, 0), walking_minutes=8,
              official_arrival=at(9, 30), predicted_arrival=at(9, 32)),
         expect=True,
-        mock_reply=notify("2026-11-16T08:00:00-05:00", "Blue won't reach Prospect St until 9:32, after your 9:00."),
+        mock_reply=notify("2026-11-16T08:00:00-05:00", "Blue won't reach Prospect St until 9:32 AM, after your 9:00 AM."),
     ),
     case(
         "a long walk and a late bus: notify",
@@ -163,7 +166,7 @@ CASES = [
         Trip("Purple", "Whitney Avenue", needed_at=at(9, 10), walking_minutes=25,
              official_arrival=at(8, 50), predicted_arrival=at(8, 58)),
         expect=True,
-        mock_reply=notify("2026-11-16T08:15:00-05:00", "Purple is due 8:58. It's a 25 min walk: leave by 8:33."),
+        mock_reply=notify("2026-11-16T08:15:00-05:00", "Purple is due 8:58 AM. It's a 25 min walk: leave by 8:33 AM."),
     ),
     # ---- tight ----
     case(
@@ -172,7 +175,7 @@ CASES = [
         Trip("Orange", "Broadway", needed_at=at(9, 0), walking_minutes=2,
              official_arrival=at(8, 55), predicted_arrival=at(8, 55)),
         expect=True,
-        mock_reply=notify("2026-11-16T08:30:00-05:00", "Orange reaches Broadway at 8:55. Leave by 8:53."),
+        mock_reply=notify("2026-11-16T08:30:00-05:00", "Orange reaches Broadway at 8:55 AM. Leave by 8:53 AM."),
     ),
     case(
         "the rider is already at the stop and the bus is two minutes before the deadline: notify",
@@ -180,7 +183,7 @@ CASES = [
         Trip("Blue", "Grove Street", needed_at=at(9, 0), walking_minutes=0,
              official_arrival=at(8, 58), predicted_arrival=at(8, 58)),
         expect=True,
-        mock_reply=notify("2026-11-16T08:40:00-05:00", "Blue reaches Grove St at 8:58. Be at the stop by then."),
+        mock_reply=notify("2026-11-16T08:40:00-05:00", "Blue reaches Grove St at 8:58 AM. Be at the stop by then."),
     ),
     case(
         "our prediction is far from the official time, 25 minutes of room: either answer",
@@ -188,7 +191,7 @@ CASES = [
         Trip("Gold", "Science Hill", needed_at=at(9, 30), walking_minutes=5,
              official_arrival=at(8, 40), predicted_arrival=at(9, 5)),
         expect=None,
-        mock_reply=notify("2026-11-16T08:30:00-05:00", "Gold: official 8:40, we predict 9:05. Leave by 9:00."),
+        mock_reply=notify("2026-11-16T08:30:00-05:00", "Gold: official 8:40 AM, we predict 9:05 AM. Leave by 9:00 AM."),
     ),
     # ---- no prediction ----
     case(
@@ -197,7 +200,7 @@ CASES = [
         Trip("Red", "Hillhouse", needed_at=at(9, 0), walking_minutes=5,
              official_arrival=at(9, 10), predicted_arrival=None),
         expect=True,
-        mock_reply=notify("2026-11-16T08:30:00-05:00", "Red is due 9:10 (official time), after your 9:00."),
+        mock_reply=notify("2026-11-16T08:30:00-05:00", "Red is due 9:10 AM (official time), after your 9:00 AM."),
     ),
     case(
         "no prediction and six minutes of room: notify",
@@ -205,7 +208,7 @@ CASES = [
         Trip("Green", "Elm Street", needed_at=at(9, 0), walking_minutes=3,
              official_arrival=at(8, 54), predicted_arrival=None),
         expect=True,
-        mock_reply=notify("2026-11-16T08:30:00-05:00", "Green is due 8:54 (official time). Leave by 8:51."),
+        mock_reply=notify("2026-11-16T08:30:00-05:00", "Green is due 8:54 AM (official time). Leave by 8:51 AM."),
     ),
     # ---- feed down ----
     case(
@@ -222,7 +225,7 @@ CASES = [
         Trip("Blue", "Grove Street", needed_at=at(9, 0), walking_minutes=4,
              official_arrival=None, predicted_arrival=at(8, 55)),
         expect=True,
-        mock_reply=notify("2026-11-16T08:30:00-05:00", "Blue is due 8:55 (our prediction; live times are down). Leave by 8:51."),
+        mock_reply=notify("2026-11-16T08:30:00-05:00", "Blue is due 8:55 AM (our prediction; live times are down). Leave by 8:51 AM."),
     ),
     case(
         "feed down and no prediction: nothing to time it by, so stay quiet",
@@ -232,12 +235,63 @@ CASES = [
         expect=False,
         mock_reply=QUIET,
     ),
+    # ---- overnight (#158): midnight to 6 AM, when few buses run and the prediction can point far away ----
+    case(
+        "12:20 AM: our prediction is the next evening's bus, the rider is due at 1:00 AM: notify",
+        "overnight",
+        Trip("Blue", "Grove Street", needed_at=at(1, 0, 17), walking_minutes=6,
+             official_arrival=None, predicted_arrival=at(18, 10, 17)),
+        expect=True,
+        mock_reply=notify("2026-11-17T00:25:00-05:00",
+                          "No Blue bus before your 1:00 AM: our prediction is 6:10 PM tonight. Try a night service."),
+        now=at(0, 20, 17),
+    ),
+    case(
+        "12:20 AM: the feed shows a bus at 6:05 AM and the rider is due at 8:00 AM: stay quiet",
+        "overnight",
+        Trip("Orange", "Broadway", needed_at=at(8, 0, 17), walking_minutes=5,
+             official_arrival=at(6, 5, 17), predicted_arrival=at(6, 8, 17)),
+        expect=False,
+        mock_reply=QUIET,
+        now=at(0, 20, 17),
+    ),
+    case(
+        "2:10 AM: a night bus at 2:35 AM, the rider is due at 2:50 AM: notify",
+        "overnight",
+        Trip("Blue", "Prospect Street", needed_at=at(2, 50, 17), walking_minutes=8,
+             official_arrival=at(2, 35, 17), predicted_arrival=at(2, 37, 17)),
+        expect=True,
+        mock_reply=notify("2026-11-17T02:15:00-05:00", "Blue reaches Prospect St at 2:37 AM. Leave by 2:29 AM."),
+        now=at(2, 10, 17),
+    ),
+    case(
+        "3:30 AM: the last bus left, and the next is at 6:40 AM, after the rider's 6:15 AM deadline: notify",
+        "overnight",
+        Trip("Gold", "Science Hill", needed_at=at(6, 15, 17), walking_minutes=10,
+             official_arrival=at(6, 40, 17), predicted_arrival=at(6, 42, 17)),
+        expect=True,
+        mock_reply=notify("2026-11-17T05:50:00-05:00",
+                          "Gold won't reach Science Hill until 6:42 AM, after your 6:15 AM."),
+        now=at(3, 30, 17),
+    ),
 ]
+
+
+# A time of day with no AM or PM after it, like "15:47" or "3:47": riders read "3:47 PM" (#158).
+BARE_TIME = re.compile(r"(?<![\d:])\d{1,2}:\d{2}(?!\d|:|\s?[AaPp]\.?[Mm])")
+
+
+def bare_time(message):
+    """The first time in the message written without AM or PM (or in 24-hour form), or None."""
+    found = BARE_TIME.search(message or "")
+    return found.group() if found else None
 
 
 def check(case_, decision):
     """Whether a decision is acceptable for the case. Returns (ok, why)."""
     latest = leave_by(case_["trip"])
+    if decision.notify and (bare := bare_time(decision.message)):
+        return False, f"the message writes {bare} with no AM or PM"
     if decision.notify and latest is None:
         return False, "notified, but there is no arrival time to time it by"
     if decision.notify and decision.notify_at > latest:
@@ -249,11 +303,13 @@ def check(case_, decision):
     return True, ""
 
 
-def run(decide=decide_notification):
-    """Run every case; returns a list of (case, decision, ok, why)."""
+def run(decide=None, cases=None):
+    """Run every case (or the given ones); returns a list of (case, decision, ok, why).
+    `decide(trip, now=...)` is told the moment each case is asked about."""
+    decide = decide or (lambda trip, now=None: decide_notification(trip))
     results = []
-    for case_ in CASES:
-        decision = decide(case_["trip"])
+    for case_ in CASES if cases is None else cases:
+        decision = decide(case_["trip"], now=case_.get("now"))
         ok, why = check(case_, decision)
         results.append((case_, decision, ok, why))
     return results
@@ -267,11 +323,11 @@ AGENT_NOW = at(7, 0)
 class CaseData(DataSource):
     """Tool data for one evaluation trip: its arrival times, as minutes from AGENT_NOW."""
 
-    def __init__(self, trip):
-        self.trip = trip
+    def __init__(self, trip, now=AGENT_NOW):
+        self.trip, self.now = trip, now
 
     def _minutes(self, moment):
-        return None if moment is None else (moment - AGENT_NOW).total_seconds() / 60
+        return None if moment is None else (moment - self.now).total_seconds() / 60
 
     def official_minutes(self, trip):
         return self._minutes(self.trip.official_arrival)
@@ -286,8 +342,9 @@ class CaseData(DataSource):
 def agent_decide(*, strict=False):
     """A `decide` for run(): asks the agent about the case's trip."""
 
-    def decide(trip):
+    def decide(trip, now=None):
+        now = now or AGENT_NOW
         request = TripRequest(trip.route, trip.stop, trip.needed_at, trip.walking_minutes)
-        return decide_with_tools(request, CaseData(trip), now=AGENT_NOW, strict=strict)
+        return decide_with_tools(request, CaseData(trip, now), now=now, strict=strict)
 
     return decide
