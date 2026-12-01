@@ -53,6 +53,12 @@ def leave_by(trip):
     return None if arrival is None else arrival - timedelta(minutes=trip.walking_minutes)
 
 
+def twelve_hour(moment):
+    """3:47 PM for a datetime, in the time zone it already has. Built by hand because strftime's %-I
+    (no leading zero) is a glibc extension that raises on Windows."""
+    return f"{moment.hour % 12 or 12}:{moment:%M %p}"
+
+
 PLENTY_OF_ROOM = 60  # minutes from the bus to the deadline at which a rider doesn't need telling (#201)
 PREDICTION_LATER = 10  # unless our prediction says the bus is this many minutes later than the official time
 LITTLE_ROOM = 15  # minutes from a bus to the deadline under which it leaves the rider little or no room

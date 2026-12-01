@@ -13,7 +13,7 @@ from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from assistant import evals, replay
-from assistant.decide import Decision
+from assistant.decide import Decision, twelve_hour
 from history.models import Eta, Poll, RouteStopList
 
 ET = ZoneInfo("America/New_York")
@@ -216,3 +216,13 @@ class CommandTests(TestCase):
     def test_a_bad_date_is_a_clear_error(self):
         _, error = self.run_command("--replay", "--since", "last tuesday")
         self.assertIn("2026-11-21", str(error))
+
+
+class TwelveHourTests(SimpleTestCase):
+    def test_times_read_the_way_riders_say_them_on_any_platform(self):
+        for hour, minute, text in [(0, 5, "12:05 AM"), (9, 0, "9:00 AM"), (12, 0, "12:00 PM"), (15, 37, "3:37 PM"), (23, 59, "11:59 PM")]:
+            self.assertEqual(twelve_hour(dt.datetime(2026, 12, 1, hour, minute)), text)
+
+    def test_a_case_name_carries_the_day_and_a_12_hour_time(self):
+        case = fake_case(20)
+        self.assertEqual(replay._case(0, case["now"], (1, 100), ("Blue", "Grove Street"), 10, 12, case["actual_arrival"])["name"].split(":")[0], "Sat Nov 21, 8")

@@ -46,7 +46,7 @@ from history.predictions import (
     held_out_days,
 )
 
-from .decide import LITTLE_ROOM, Trip
+from .decide import LITTLE_ROOM, Trip, twelve_hour
 
 WALKS = (3, 6, 10, 15)  # minutes walking to the stop
 ROOMS = (-6, 4, 10, 20, 40, 75, 120)  # minutes from the bus's real arrival to the rider's deadline
@@ -143,7 +143,7 @@ def _case(number, query_at, pair, names, official, ours, actual):
     )
     asked = query_at.astimezone(ET)
     return {
-        "name": f"{asked:%a %b %-d, %-I:%M %p}: {route_name} at {stop_name}, {ROOMS[number % len(ROOMS)]} min of room",
+        "name": f"{asked:%a %b} {asked.day}, {twelve_hour(asked)}: {route_name} at {stop_name}, {ROOMS[number % len(ROOMS)]} min of room",
         "kind": "replayed",
         "trip": trip,
         "expect": None,  # judged by what happened, in score()
