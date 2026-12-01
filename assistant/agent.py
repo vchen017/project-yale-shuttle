@@ -26,8 +26,11 @@ from .decide import (
     DONT_NOTIFY,
     REPLY_FORMAT,
     InvalidAnswer,
+    must_tell,
     parse_answer,
     plenty_of_room,
+    settle,
+    told_anyway,
 )
 from .tools import TOOLS, LiveData, ToolBox
 
@@ -149,7 +152,11 @@ def _run_tools(calls, toolbox):
 def _decision(content, trip, toolbox):
     """The model's final answer as a Decision: valid, and in time."""
     decision = parse_answer(content, trip)
+    arrival = toolbox.predicted or toolbox.official
     if not decision.notify:
+        if must_tell(trip.needed_at, arrival):
+            logger.info("Notifying anyway: this rider has little or no room")
+            return told_anyway(trip.route, trip.stop, trip.needed_at, arrival, toolbox.leave_by)
         return DONT_NOTIFY
     if plenty_of_room(trip.needed_at, toolbox.official, toolbox.predicted, toolbox.following):
         logger.info("Not notifying: this rider has plenty of room")
@@ -157,6 +164,4 @@ def _decision(content, trip, toolbox):
     leave_by = toolbox.leave_by
     if leave_by is None:
         raise InvalidAnswer("it wants to notify, but no tool gave an arrival time to time it by")
-    if decision.notify_at > leave_by:
-        raise InvalidAnswer("notify_at is after the rider has to leave for the stop")
-    return decision
+    return settle(decision, trip.needed_at, leave_by)

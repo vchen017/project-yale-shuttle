@@ -105,9 +105,45 @@ class DecideTests(SimpleTestCase):
         self.assertEqual(decision.notify_at.utcoffset(), timedelta(0))
         self.assertEqual(decision.message, "Leave by 8:40.")
 
-    def test_a_no_is_a_no(self, chat):
+    def test_a_no_is_a_no_when_the_rider_has_room(self, chat):
         chat.return_value = '{"notify": false, "notify_at": null, "message": ""}'
-        self.assertEqual(decide_notification(TRIP), DONT_NOTIFY)
+        plenty = decide_replace(TRIP, needed_at=datetime(2026, 11, 16, 11, 0, tzinfo=EST))
+        self.assertEqual(decide_notification(plenty), DONT_NOTIFY)
+
+    def test_a_no_for_a_rider_the_bus_leaves_under_15_minutes_is_a_notification_anyway(self, chat):
+        # Our bus at 8:50, the rider due at 9:00 (#223).
+        chat.return_value = '{"notify": false, "notify_at": null, "message": ""}'
+        with self.assertLogs("assistant.decide", "INFO"):
+            decision = decide_notification(TRIP)
+        self.assertTrue(decision.notify)
+        self.assertEqual(decision.message, "Blue reaches Grove Street at 8:50 AM. Leave by 8:40 AM.")
+        self.assertEqual(decision.notify_at, datetime(2026, 11, 16, 8, 30, tzinfo=EST))
+
+    def test_a_no_for_a_bus_after_the_deadline_says_so(self, chat):
+        chat.return_value = '{"notify": false, "notify_at": null, "message": ""}'
+        late = decide_replace(TRIP, needed_at=datetime(2026, 11, 16, 8, 40, tzinfo=EST))
+        with self.assertLogs("assistant.decide", "INFO"):
+            decision = decide_notification(late)
+        self.assertEqual(decision.message, "Blue reaches Grove Street at 8:50 AM, after your 8:40 AM. You may be late.")
+        self.assertEqual(decision.notify_at, datetime(2026, 11, 16, 8, 30, tzinfo=EST))
+
+    def test_a_no_stands_when_there_is_no_arrival_time(self, chat):
+        chat.return_value = '{"notify": false, "notify_at": null, "message": ""}'
+        nothing = decide_replace(TRIP, official_arrival=None, predicted_arrival=None)
+        self.assertEqual(decide_notification(nothing), DONT_NOTIFY)
+
+    def test_an_alert_time_after_the_time_to_leave_or_the_deadline_is_moved_not_refused(self, chat):
+        for when, expected in (("2026-11-16T08:41:00-05:00", 8 * 60 + 30),   # after leaving at 8:40
+                               ("2026-11-16T09:30:00-05:00", 8 * 60 + 30),   # after the 9:00 deadline too
+                               ("2026-11-16T08:40:00-05:00", 8 * 60 + 40),   # exactly on time: unchanged
+                               ("2026-11-16T07:00:00-05:00", 7 * 60)):       # early: unchanged
+            with self.subTest(when):
+                chat.return_value = json.dumps({**GOOD, "notify_at": when})
+                decision = decide_notification(TRIP)
+                self.assertTrue(decision.notify)
+                local = decision.notify_at.astimezone(EST)
+                self.assertEqual(local.hour * 60 + local.minute, expected)
+                self.assertEqual(decision.message, GOOD["message"])
 
     def test_the_prompt_has_the_trip_in_eastern_time(self, chat):
         chat.return_value = json.dumps(GOOD)
@@ -137,7 +173,6 @@ class DecideTests(SimpleTestCase):
             "time as a number": json.dumps({**GOOD, "notify_at": 1763300000}),
             "time that isn't a time": json.dumps({**GOOD, "notify_at": "soon"}),
             "time without an offset": json.dumps({**GOOD, "notify_at": "2026-11-16T08:35:00"}),
-            "after the rider must be there": json.dumps({**GOOD, "notify_at": "2026-11-16T09:30:00-05:00"}),
             "no content at all": None,
         }
         for name, answer in bad_answers.items():

@@ -72,6 +72,42 @@ def plenty_of_room(needed_at, official, predicted, following=None):
     return not (late or last_good_bus)
 
 
+NOTIFY_LEAD = 10  # minutes before the time to leave (or the deadline, if earlier) the alert goes out
+
+
+def settle(decision, needed_at, leave):
+    """A notification the model wants to send, at a time we can use (#223). The model sets the alert time
+    after the deadline for a bus that comes after it, and refusing the answer left that rider untold, so the
+    time is moved instead: never after the time to leave or the rider's deadline, and when it is, NOTIFY_LEAD
+    minutes before the earlier of the two. A time already early enough stays as the model chose it."""
+    latest = min(leave, needed_at)
+    if decision.notify_at <= latest:
+        return decision
+    return Decision(notify=True, notify_at=latest - timedelta(minutes=NOTIFY_LEAD), message=decision.message)
+
+
+def _clock(moment):
+    """A time the way a rider reads it: 3:47 PM, in Eastern time."""
+    return moment.astimezone(zoneinfo.ZoneInfo(settings.TIME_ZONE)).strftime("%-I:%M %p")
+
+
+def must_tell(needed_at, arrival):
+    """A rider the bus leaves under LITTLE_ROOM minutes (or after the deadline) must be told, whatever
+    the model said: it stayed quiet for such riders in a real run (#223). False with no arrival time."""
+    return arrival is not None and (needed_at - arrival).total_seconds() / 60 < LITTLE_ROOM
+
+
+def told_anyway(route, stop, needed_at, arrival, leave):
+    """The notification for a rider who must be told when the model didn't: built from the arrival times
+    the checks already use, with 12-hour times, sent NOTIFY_LEAD minutes before the time to leave."""
+    if arrival > needed_at:
+        message = f"{route} reaches {stop} at {_clock(arrival)}, after your {_clock(needed_at)}. You may be late."
+    else:
+        message = f"{route} reaches {stop} at {_clock(arrival)}. Leave by {_clock(leave)}."
+    when = min(leave, needed_at) - timedelta(minutes=NOTIFY_LEAD)
+    return Decision(notify=True, notify_at=when, message=message[:MAX_MESSAGE_LENGTH])
+
+
 def room_minutes(trip):
     """Minutes between the bus reaching the stop and the time the rider has to be there: arithmetic, done
     here like leave_by. Negative when the bus is later than the deadline. None with no arrival time."""
@@ -202,8 +238,6 @@ def parse_answer(text, trip):
         raise InvalidAnswer("notify_at is not an ISO 8601 time") from error
     if when.tzinfo is None:
         raise InvalidAnswer("notify_at has no UTC offset")
-    if when > trip.needed_at:
-        raise InvalidAnswer("notify_at is after the rider needs to be there")
     return Decision(notify=True, notify_at=when.astimezone(zoneinfo.ZoneInfo("UTC")), message=message.strip())
 
 
@@ -226,13 +260,18 @@ def decide_notification(trip, *, strict=False):
     except InvalidAnswer as error:
         logger.warning("Not notifying: the LLM's answer didn't fit (%s): %.200r", error, reply)
         return DONT_NOTIFY
-    if decision.notify:
-        if plenty_of_room(trip.needed_at, trip.official_arrival, trip.predicted_arrival, trip.following_arrival):
-            logger.info("Not notifying: this rider has plenty of room: %.200r", reply)
-            return DONT_NOTIFY
-        latest = leave_by(trip)
-        if latest is None:
-            # Nothing to time a notification by: held in code, like the agent's rule.
-            logger.warning("Not notifying: no arrival time to time it by: %.200r", reply)
-            return DONT_NOTIFY
-    return decision
+    latest = leave_by(trip)
+    arrival = trip.predicted_arrival or trip.official_arrival
+    if not decision.notify:
+        if must_tell(trip.needed_at, arrival):
+            logger.info("Notifying anyway: this rider has little or no room: %.200r", reply)
+            return told_anyway(trip.route, trip.stop, trip.needed_at, arrival, latest)
+        return decision
+    if plenty_of_room(trip.needed_at, trip.official_arrival, trip.predicted_arrival, trip.following_arrival):
+        logger.info("Not notifying: this rider has plenty of room: %.200r", reply)
+        return DONT_NOTIFY
+    if latest is None:
+        # Nothing to time a notification by: held in code, like the agent's rule.
+        logger.warning("Not notifying: no arrival time to time it by: %.200r", reply)
+        return DONT_NOTIFY
+    return settle(decision, trip.needed_at, latest)
