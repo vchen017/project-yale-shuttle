@@ -119,6 +119,23 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   the model says no). The other 5 are errors in the arrival times, not the AI's. The
   on-time rate did not move: it is set by those times.
 
+  Fresh trips, not used to find or fix anything (Dec 1, 2026): the 60 trips above were
+  the ones the fix was built on, so 45 more were drawn from the same held-out days
+  (Nov 21, 24 and 30), excluding those 60, with every deadline moved 3 minutes. The
+  fix did not carry over as well as the numbers above suggest:
+
+  | | Trips | Alerts | On time | Told, of those who needed it |
+  |---|---|---|---|---|
+  | One-shot | 45 | 17 | 71% (12 of 17) | 75% (15 of 20) |
+  | Agent | 45 | 19 | 79% (15 of 19) | 80% (16 of 20) |
+  | Always alert | 45 | 45 | 87% (39 of 45) | 100% (20 of 20) |
+
+  So 75 to 80% told is the number to quote, not 85 to 93%. Nov 27, the one other held-out
+  day, has no ETA rows in the recorded data, so no unseen day was available. Rerun:
+  draw trips with `replay.replayed_cases(...)`, drop those in the first 60.
+  The always-alert row is higher on both columns, so an AI that says "no" is costing
+  riders: the prompt still talks the model out of alerts for riders who needed one.
+
   Before #223, read: the on-time rate is set mostly by how right the arrival times are, not by the
   AI, so it can't beat the always-alert row by much; 30 trips and 14 to 19 alerts
   also leave a wide margin. What the AI controls is who gets told, and that is where

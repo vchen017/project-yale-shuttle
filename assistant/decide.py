@@ -94,7 +94,7 @@ def settle(decision, needed_at, leave):
 
 def _clock(moment):
     """A time the way a rider reads it: 3:47 PM, in Eastern time."""
-    return moment.astimezone(zoneinfo.ZoneInfo(settings.TIME_ZONE)).strftime("%-I:%M %p")
+    return twelve_hour(moment.astimezone(zoneinfo.ZoneInfo(settings.TIME_ZONE)))
 
 
 def must_tell(needed_at, arrival):
