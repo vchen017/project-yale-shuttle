@@ -108,10 +108,11 @@ def add_report(route_id, stop_id, when, user, is_sample=False):
 _ALERT_SEQUENCE = count()
 
 
-def add_alert(leave_by, route_id=1, stop_id=100, walk=5, calendar=None):
+def add_alert(leave_by, route_id=1, stop_id=100, walk=5, calendar=None, bus_due=None):
     """One trip-watch alert (#162), with the facts the watch records when it
     sends it: a bus due at stop 100 on route 1, the rider planned at the
-    stop `walk` minutes after the time to leave. None for the ids or the
+    stop `walk` minutes after the time to leave, and — #212 — when that bus
+    itself was predicted to reach the stop. None for the ids or the
     walk stands for a row from before #162, which recorded none of it."""
     return TripNotification.objects.create(
         user=calendar.user,
@@ -128,6 +129,7 @@ def add_alert(leave_by, route_id=1, stop_id=100, walk=5, calendar=None):
         stop_id=stop_id,
         stop_name="Science Park" if stop_id is not None else "",
         planned_arrival=None if walk is None else leave_by + dt.timedelta(minutes=walk),
+        bus_due=bus_due,
     )
 
 
@@ -307,6 +309,50 @@ class AlertScoringTests(TestCase):
         result = self.score()
 
         self.assertEqual((result["scored"], result["on_time"], result["on_time_percent"]), (2, 1, 50))
+
+    def test_bunching_scores_the_alert_on_the_bus_it_named(self):
+        """#212. Two buses arrive close together; the watch named the second,
+        the first being already too close to walk to when it sent. The rider
+        boards the second on time. The first bus "arrives" a few minutes
+        after the time to leave — inside the rider's walking window — and the
+        old first-arrival rule scored that: a good alert as missed. With the
+        bus's own due time on the record, the arrival closest to it is the
+        one that counts."""
+        # The first bus reaches the stop 10:07, while the rider is still
+        # walking to their 10:10 arrival; the named bus (its own bus id, so
+        # the fixture keeps the approaches apart) reaches it 10:11, right
+        # when the watch said. Arrival = poll + countdown, as the fixture
+        # records it; any eta at or below 5 is an approach's end.
+        add_countdown(dt.date(2026, 11, 3), 10, 5, 2, bus_id=9)  # the early bus, arriving 10:07
+        add_countdown(dt.date(2026, 11, 3), 10, 11, 0, bus_id=10)  # the named bus, arriving 10:11
+        leave_by = eastern(dt.date(2026, 11, 3), 10, 5)
+        add_alert(leave_by, calendar=self.calendar, bus_due=leave_by + dt.timedelta(minutes=6))
+        result = self.score()
+
+        self.assertEqual((result["scored"], result["on_time"], result["on_time_percent"]), (1, 1, 100))
+
+    def test_a_bus_due_with_no_arrival_in_the_window_is_unscored(self):
+        # Same HORIZON rule as the old rows: no recorded arrival from the
+        # time to leave to HORIZON out, and the history can't settle it.
+        add_alert(
+            eastern(dt.date(2026, 11, 3), 10, 5),
+            calendar=self.calendar,
+            bus_due=eastern(dt.date(2026, 11, 3), 10, 30),
+        )
+        result = self.score()
+
+        self.assertEqual((result["total"], result["scored"], result["unscored"]), (1, 0, 1))
+        self.assertIsNone(result["on_time_percent"])
+
+    def test_rows_from_before_bus_due_were_recorded_keep_the_first_arrival_rule(self):
+        # An alert without a bus_due (sent before #212 landed) is scored the
+        # way it always was: on the first arrival from the time to leave on,
+        # even where that first bus is one the rider couldn't have caught.
+        add_countdown(dt.date(2026, 11, 3), 10, 5, 2)  # the uncatchable earlier bus, at 10:07
+        add_alert(eastern(dt.date(2026, 11, 3), 10, 5), calendar=self.calendar)
+        result = self.score()
+
+        self.assertEqual((result["scored"], result["on_time"], result["on_time_percent"]), (1, 0, 0))
 
     def test_rows_from_before_the_facts_were_recorded_are_never_scored(self):
         # An alert sent before #162 recorded no route, stop or planned

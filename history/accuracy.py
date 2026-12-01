@@ -32,7 +32,7 @@ that bus really came, without re-planning the trip against the live feed.
 """
 
 import datetime as dt
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 
 from notifications.models import TripNotification
@@ -289,14 +289,19 @@ def alerts(since, until, arrivals_by_pair):
     Each TripNotification is checked against the recorded arrivals at the
     stop it named — the same arrivals the page predictions are scored
     against, so `arrivals_by_pair` is passed in rather than read again. The
-    bus the alert was about is the first one recorded reaching that stop
-    from the time to leave on: the watch promised no bus in between, because
-    it picked the soonest one the rider could still walk to. The rider makes
-    it when that bus reached the stop no earlier than their planned arrival
-    (leave_by plus the walk, recorded when the alert went out), give or take
-    ON_TIME_SLACK — the same "the bus didn't come before the rider did" rule
-    the on-time rate uses (#156). A bus that came later still counts: the
-    rider was there, waiting.
+    bus the alert was about is the one it named: rows recorded with a
+    `bus_due` (#212) are scored on the recorded arrival closest to when the
+    watch said that bus would reach the stop. On bunched service the first
+    arrival after the time to leave can be an earlier bus the rider could
+    never have caught — the watch skipped it exactly as the trip page does —
+    and scoring that one counts a good alert as missed. Rows from before
+    `bus_due` was recorded keep the old rule: the first arrival from the
+    time to leave on, the watch having promised no bus in between. The rider
+    makes it when that bus reached the stop no earlier than their planned
+    arrival (leave_by plus the walk, recorded when the alert went out), give
+    or take ON_TIME_SLACK — the same "the bus didn't come before the rider
+    did" rule the on-time rate uses (#156). A bus that came later still
+    counts: the rider was there, waiting.
 
     Alerts the history can't settle are counted unscored, never against the
     rate: rows sent before #162 recorded no route, stop or planned arrival,
@@ -310,11 +315,20 @@ def alerts(since, until, arrivals_by_pair):
         if record.route_id is None or record.stop_id is None or record.planned_arrival is None:
             continue
         moments = arrivals_by_pair.get((record.route_id, record.stop_id), ())
-        index = bisect_left(moments, record.leave_by)
-        if index >= len(moments) or moments[index] > record.leave_by + HORIZON:
-            continue  # no measurable arrival: the history can't settle it
+        if record.bus_due is not None:
+            window = moments[
+                bisect_left(moments, record.leave_by) : bisect_right(moments, record.leave_by + HORIZON)
+            ]
+            if not window:
+                continue  # no measurable arrival: the history can't settle it
+            arrival = min(window, key=lambda moment: abs(moment - record.bus_due))
+        else:
+            index = bisect_left(moments, record.leave_by)
+            if index >= len(moments) or moments[index] > record.leave_by + HORIZON:
+                continue  # no measurable arrival: the history can't settle it
+            arrival = moments[index]
         scored += 1
-        if moments[index] >= record.planned_arrival - dt.timedelta(minutes=ON_TIME_SLACK):
+        if arrival >= record.planned_arrival - dt.timedelta(minutes=ON_TIME_SLACK):
             on_time += 1
     return {
         "total": total,
