@@ -147,6 +147,16 @@ class Command(BaseCommand):
             f"{len(polls_by_pair)} route-stop pairs, {len(history_days)} days of arrivals, "
             f"{len(test_days)} held out for scoring."
         )
+        if not test_days:
+            raise CommandError(
+                "No day in this window is held out for scoring (their Eastern dates must "
+                "divide by --holdout-modulus). Widen --since/--until."
+            )
+        if not (history_days - test_days):
+            raise CommandError(
+                "This window holds no training day behind its held-out day, so the "
+                "corrections and history profiles have nothing to fit. Widen --since/--until."
+            )
 
         self.stdout.write("Fitting corrections and history profiles on the training days...")
         corrections = predictions._fit_corrections(
@@ -265,11 +275,12 @@ class Command(BaseCommand):
                 # minutes out, the rule must not give back
                 if grid_shown is not None and grid_shown <= 3 and actual <= 3:
                     guard.held += 1
-                    if _differs(tallies["grid+rule"].last_answer, tallies["grid"].last_answer):
-                        guard.changed += 1
-                        guard.changed_error += abs(
-                            tallies["grid+rule"].last_answer - actual
-                        )
+                    _score_guard(
+                        guard,
+                        tallies["grid"].last_answer,
+                        tallies["grid+rule"].last_answer,
+                        actual,
+                    )
 
         _report(self.stdout, since, until, len(polls_by_pair), tallies, guard, fires)
 
@@ -350,6 +361,20 @@ def _differs(a, b):
     return abs(a - b) > 0.01
 
 
+def _score_guard(guard, grid_answer, rule_answer, actual):
+    """One held <=3-minute query, re-answered or not. A re-answer with
+    nothing behind it (the rule fell through and history has no answer for
+    this stop) counts as changed -- the rider's answer went away -- but adds
+    no error, there being no answer to be wrong."""
+    if not _differs(rule_answer, grid_answer):
+        return
+    guard.changed += 1
+    if rule_answer is None:
+        guard.changed_no_answer += 1
+    else:
+        guard.changed_error += abs(rule_answer - actual)
+
+
 class _Tally:
     """One side's running score; the guard uses the last three fields."""
 
@@ -367,6 +392,7 @@ class _Tally:
         self.held = 0
         self.changed = 0
         self.changed_error = 0.0
+        self.changed_no_answer = 0
         self.last_answer = None
 
     def score(self, answer, fallback, actual, shown):
@@ -423,11 +449,15 @@ def _report(out, since, until, pairs, tallies, guard, fires):
         if notes:
             out.write(f"      ({'; '.join(notes)})")
     out.write("")
-    out.write(
+    scored = guard.changed - guard.changed_no_answer
+    line = (
         f"  <=3-minute guard: the raw countdown was right {guard.held:,} times at <=3 out; "
         f"the rule re-answered {guard.changed:,} of them"
-        + (f", average error {_fmt(guard.changed_error / guard.changed)} min there." if guard.changed else ".")
     )
+    line += f", average error {_fmt(guard.changed_error / scored)} min there." if scored else "."
+    if guard.changed_no_answer:
+        line += f" {guard.changed_no_answer:,} re-answer(s) had nothing behind them to score."
+    out.write(line)
     if fires:
         out.write(
             "  rule fired (live pace, scored queries): "
