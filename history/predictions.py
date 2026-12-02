@@ -33,6 +33,14 @@ size bucket. Beyond LIVE_MAX_AGE with no fresher poll, or once the
 countdown has run more than LIVE_EXPIRY past due, the countdown has
 nothing left to say.
 
+One guard sits on top of the live countdown (#213): the trailing-bus rule
+(history.trailing_bus) answers with the next countdown behind it when the
+soonest one has stopped ticking since we last promised it — the bus
+pulled off its run or dwelling short of the stop, whose countdown hung
+while the one behind it really is next. What we last promised lives in
+models.LeaderSighting; without it (fresh database, wiped row) the leader
+is trusted for one cycle, so the rule degrades safely.
+
 Far out, the layers answer together (#154): when the countdown AND the
 history's walk-up median both put the bus HISTORY_AT minutes out or more,
 the history answers — the one far regime the measured record has it ahead
@@ -72,6 +80,7 @@ production actually runs.
 """
 
 import datetime as dt
+import logging
 import math
 import statistics
 from bisect import bisect_left, bisect_right
@@ -85,7 +94,10 @@ from django.utils import timezone
 from transit import downtowner
 from transit.downtowner import FeedUnavailable
 
-from .models import Calibration, Eta, RouteStopList
+from . import trailing_bus
+from .models import Calibration, Eta, LeaderSighting, RouteStopList
+
+logger = logging.getLogger(__name__)
 
 ET = ZoneInfo("America/New_York")
 
@@ -651,25 +663,74 @@ def _own_bus_residuals(since, until=None, exclude_dates=frozenset()):
 
 
 def _live_feed_minutes(route_id, stop_id):
-    """The route's countdown at the stop, straight from the live Downtowner
-    feed (transit.downtowner.etas, cached 30 seconds), the live layer's
-    first source and the fusion's base. None when the feed serves no eta
-    for this route at this stop, or when the feed is down:
-    FeedUnavailable means the recorded polls answer next, then history —
-    never a crashed page. Transit logs the outage itself.
+    """The route's countdown at the stop from the live Downtowner feed
+    (transit.downtowner.etas, cached 30 seconds), the live layer's first
+    source and the fusion's base — with the trailing-bus rule (#213)
+    choosing which countdown to promise: the soonest one, unless it has
+    stopped ticking since we last promised it (history.trailing_bus), then
+    the next countdown behind it; with nothing behind it, None, so the
+    recorded polls and then history answer instead of a bus that isn't
+    coming. The sighting each answer leaves behind (models.LeaderSighting)
+    is what the next read compares against; wiping it costs one cycle of
+    trust. None when the feed serves no eta for this route at this stop, or
+    when the feed is down: FeedUnavailable means the recorded polls answer
+    next, then history — never a crashed page. Transit logs the outage
+    itself.
     """
     try:
         arrivals = downtowner.etas(stop_id)
     except FeedUnavailable:
         return None
-    minutes = [
-        arrival["minutes"]
-        for arrival in arrivals
-        if arrival["route_id"] == route_id and arrival["minutes"] >= 0
-    ]
-    if not minutes:
+    candidates = sorted(
+        ((arrival["bus_id"], arrival["minutes"])
+         for arrival in arrivals
+         if arrival["route_id"] == route_id and arrival["minutes"] >= 0),
+        key=lambda pair: pair[1],
+    )
+    if not candidates:
+        _remember_leader(route_id, stop_id, None)
         return None
-    return round(float(min(minutes)), 1)
+    now = timezone.now()
+    state = _leader_state(route_id, stop_id)
+    chosen, reason = trailing_bus.pick(candidates, now, state, (), now)
+    _remember_leader(route_id, stop_id, trailing_bus.advance(candidates, now, state))
+    if reason is not None:
+        logger.info(
+            "trailing-bus rule (#213) crossed route %s at stop %s: bus %s %s, answering %s",
+            route_id,
+            stop_id,
+            candidates[0][0],
+            reason,
+            chosen[0] if chosen else "history",
+        )
+    if chosen is None:
+        return None
+    return round(float(chosen[1]), 1)
+
+
+def _leader_state(route_id, stop_id):
+    """The live answer's remembered sighting for the pair, or None."""
+    row = LeaderSighting.objects.filter(route_id=route_id, stop_id=stop_id).first()
+    if row is None:
+        return None
+    return trailing_bus.Sighting(row.bus_id, row.minutes, row.seen_at)
+
+
+def _remember_leader(route_id, stop_id, sighting):
+    """Persist the sighting the next live read will compare against; None
+    clears the row (the route lists no bus now)."""
+    if sighting is None:
+        LeaderSighting.objects.filter(route_id=route_id, stop_id=stop_id).delete()
+        return
+    LeaderSighting.objects.update_or_create(
+        route_id=route_id,
+        stop_id=stop_id,
+        defaults={
+            "bus_id": sighting.bus_id,
+            "minutes": sighting.minutes,
+            "seen_at": sighting.seen_at,
+        },
+    )
 
 
 def _live_minutes(route_id, stop_id, now):

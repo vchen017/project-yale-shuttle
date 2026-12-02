@@ -348,3 +348,36 @@ class Calibration(models.Model):
     def __str__(self):
         route = f"route {self.route_id}" if self.route_id is not None else "all routes"
         return f"{route} bucket {self.bucket}: {self.delta_minutes:+g} min over {self.samples}"
+
+
+class LeaderSighting(models.Model):
+    """The live answer's memory of the countdown it promised (#213).
+
+    The trailing-bus rule (history.trailing_bus) answers with the soonest
+    countdown unless it has stopped ticking — and whether a countdown is
+    ticking can only be seen against an earlier read. This row is that
+    earlier read for one (route, stop): the leader bus, its countdown as
+    first promised, and when the feed showed it. history.predictions reads
+    it on every live answer and rewrites it through trailing_bus.advance()
+    when the leader changes, so it holds no data of record: wiped rows cost
+    at most one cycle of trusting a leader the rule would have distrusted.
+    """
+
+    route_id = models.IntegerField()
+    stop_id = models.IntegerField()
+    bus_id = models.IntegerField()
+    minutes = models.FloatField()
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["route_id", "stop_id"], name="unique_leader_per_route_stop"
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"route {self.route_id} stop {self.stop_id}: bus {self.bus_id} "
+            f"at {self.minutes:g} min, seen {self.seen_at:%H:%M}"
+        )
