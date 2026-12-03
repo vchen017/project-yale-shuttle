@@ -142,9 +142,7 @@ and the phone app ([#164](https://github.com/vchen017/project-yale-shuttle/issue
 Sprint 4 keeps getting production ready for the A/B run
 ([#47](https://github.com/vchen017/project-yale-shuttle/issues/47)), deleting
 a rider's calendar data ([#9](https://github.com/vchen017/project-yale-shuttle/issues/9)),
-deciding what to do with the stuck-countdown rule after its measurement
-([#213](https://github.com/vchen017/project-yale-shuttle/issues/213)), and our
-report, retrospective and checklist
+and our report, retrospective and checklist
 ([#45](https://github.com/vchen017/project-yale-shuttle/issues/45),
 [#48](https://github.com/vchen017/project-yale-shuttle/issues/48),
 [#51](https://github.com/vchen017/project-yale-shuttle/issues/51)). Making the
