@@ -12,7 +12,8 @@ follows, so fixes became rules instead of war stories. Second, measuring before
 building: the accuracy audits turned "our predictions feel off" into filed,
 numbered findings; the fixes were small pull requests with the evidence
 attached; and when the trailing-bus idea failed its replay, it failed cheaply —
-a tooling pull request and a closed issue, not a rule shipped to riders.
+a tooling pull request (#225) and an issue closed as not planned (#213), not a
+rule shipped to riders.
 
 ## What we'd do differently
 
