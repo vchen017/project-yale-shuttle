@@ -90,6 +90,16 @@ class RecordingTests(TestCase):
             answered_now(route=1, stop=10)
         self.assertEqual(LivePrediction.Layer.FALLBACK, LivePrediction.objects.get().layer)
 
+    def test_a_feed_outage_records_the_recorded_polls_answer_as_countdown(self):
+        # Feed down but a recorded poll is fresh: the polls' countdown is the
+        # answer (the fall-through the outage tests pin), and it records as
+        # the countdown layer, not the fallback.
+        with mock_feed(None), mock_patch("history.predictions._live_minutes", return_value=5.0):
+            self.assertEqual(5.0, answered_now(route=1, stop=10))
+        shown = LivePrediction.objects.get()
+        self.assertEqual(5.0, shown.predicted_minutes)
+        self.assertEqual(LivePrediction.Layer.COUNTDOWN, shown.layer)
+
     def test_a_simulated_answer_is_not_recorded(self):
         from .predictions import predict_minutes
 

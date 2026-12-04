@@ -277,6 +277,7 @@ def predict_minutes(route_id, stop_id, now=None, use_live_feed=True, current_by_
     asked_about_now = now is None
     now = now or timezone.now()
     corrections = stored_corrections()
+    recording = asked_about_now  # (#230) a rider asking now: keep what we tell them
     if asked_about_now and use_live_feed:
         countdown = _live_feed_minutes(route_id, stop_id)
         history = _history_answer(route_id, stop_id, now) if _far_off(countdown) else None
@@ -293,27 +294,21 @@ def predict_minutes(route_id, stop_id, now=None, use_live_feed=True, current_by_
             # The answer a rider is seeing right now (#230): kept, and the
             # nightly score_live job settles it against the arrival that
             # really came — the live-pace score the five-minute recorded
-            # polls can't measure (#229).
-            from . import live  # local: live.py reads this module's helpers
-
-            # Which layer answered (#230): the same case _blended hands the
-            # history to — the far agreement — not a fused countdown that
-            # happens to land on the history's number.
+            # polls can't measure (#229). The layer is the same case
+            # _blended hands the history to — the far agreement — not a
+            # fused countdown that happens to land on the history's number.
             took_history = _far_off(countdown) and history is not None and history >= HISTORY_AT
-            live.record(
-                route_id,
-                stop_id,
-                answer,
-                LivePrediction.Layer.HISTORY if took_history else LivePrediction.Layer.COUNTDOWN,
-                now,
-            )
-            return answer
-        fallback = _history_answer(route_id, stop_id, now)
-        if fallback is not None:
-            from . import live
+            if recording:
+                from . import live  # local: live.py reads this module's helpers
 
-            live.record(route_id, stop_id, fallback, LivePrediction.Layer.FALLBACK, now)
-        return fallback
+                live.record(
+                    route_id,
+                    stop_id,
+                    answer,
+                    LivePrediction.Layer.HISTORY if took_history else LivePrediction.Layer.COUNTDOWN,
+                    now,
+                )
+            return answer
     countdown = _live_minutes(route_id, stop_id, now)
     answer = _blended(
         route_id,
@@ -322,8 +317,20 @@ def predict_minutes(route_id, stop_id, now=None, use_live_feed=True, current_by_
         _history_answer(route_id, stop_id, now) if _far_off(countdown) else None,
     )
     if answer is not None:
+        # The recorded polls answered (a feed outage falls through to them,
+        # and right after the nightly import one can be fresh): the same
+        # countdown layer, from our recording rather than the feed (#230).
+        if recording:
+            from . import live
+
+            live.record(route_id, stop_id, answer, LivePrediction.Layer.COUNTDOWN, now)
         return answer
-    return _history_answer(route_id, stop_id, now)
+    fallback = _history_answer(route_id, stop_id, now)
+    if recording and fallback is not None:
+        from . import live
+
+        live.record(route_id, stop_id, fallback, LivePrediction.Layer.FALLBACK, now)
+    return fallback
 
 
 class HistoryPredictor:

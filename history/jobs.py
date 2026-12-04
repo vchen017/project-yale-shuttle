@@ -42,7 +42,9 @@ def score_accuracy():
     only shows what this saves — scoring a week takes minutes, too long for a
     page request. It also settles the live-pace answers recorded since the
     last run (#230), which score in seconds against the fresh import."""
-    output = StringIO()
-    call_command("score_accuracy", stdout=output)
-    call_command("score_live", stdout=output)
-    return output.getvalue().strip()
+    summaries = []
+    for command in ("score_accuracy", "score_live"):
+        output = StringIO()  # neither command ends its last line, so join
+        call_command(command, stdout=output)
+        summaries.append(output.getvalue().strip())
+    return "\n".join(summaries)
