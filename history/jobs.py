@@ -40,7 +40,9 @@ def score_accuracy():
     """Save the dashboard's accuracy scores (#17): daily, 10:53 UTC (5:53 AM
     Eastern), after the import has brought in the day's history. The dashboard
     only shows what this saves — scoring a week takes minutes, too long for a
-    page request."""
+    page request. It also settles the live-pace answers recorded since the
+    last run (#230), which score in seconds against the fresh import."""
     output = StringIO()
     call_command("score_accuracy", stdout=output)
+    call_command("score_live", stdout=output)
     return output.getvalue().strip()

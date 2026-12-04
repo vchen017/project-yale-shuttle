@@ -13,6 +13,38 @@
   arrivals are estimated from the recorded countdowns.
 </p>
 
+{# What riders actually saw in the last 7 days, scored at the freshness the replay can't test (#230) #}
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5 mb-1"><i class="bi bi-broadcast me-1" aria-hidden="true"></i>Live pace — last 7 days</h2>
+  <p class="small text-body-secondary mb-2">
+    What the board and the AI told riders right now, scored against what really came. The replay
+    scores answers aged by up to seven minutes; these were fresh when shown, so this is the part
+    of our accuracy the recorded polls can't measure (#229).
+  </p>
+  {% if live.n %}
+  <div class="d-flex align-items-baseline flex-wrap column-gap-2 mb-1">
+    <span class="fs-2 fw-bold lh-1 text-primary">{{ live.mae|floatformat:2 }}</span>
+    <span class="fw-semibold">min MAE</span>
+    <span class="small text-body-secondary">{{ live.on_time_percent }}% on time over {{ live.n }} shown answer{{ live.n|pluralize }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <thead><tr><th scope="col">What answered</th><th scope="col">Shown</th><th scope="col">MAE</th><th scope="col">On time</th></tr></thead>
+      <tbody>
+        {% for name, row in live.by_layer.items %}
+        <tr><th scope="row" class="fw-normal">{{ name }}</th><td>{{ row.n }}</td><td>{{ row.mae|floatformat:2 }}</td><td>{{ row.on_time_percent }}%</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="small text-body-secondary mb-0">
+    Nothing settled yet — answers start counting once the nightly job scores them against the
+    next day's history import. Production collects from its next deploy.
+  </p>
+  {% endif %}
+</div></div>
+
 <div class="card mb-4"><div class="card-body">
   <form class="row g-2 align-items-end" method="get">
     <div class="col-6 col-sm-3">
