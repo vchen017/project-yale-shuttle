@@ -114,14 +114,18 @@ class ScoreAccuracyCommandTests(TestCase):
 class ScoreAccuracyJobTests(SimpleTestCase):
     @mock.patch("history.jobs.call_command")
     def test_the_job_runs_the_command_and_returns_its_summary(self, call_command):
-        def fake_score(*args, stdout, **kwargs):
-            stdout.write("2026-11-11 to 2026-11-17: 412 queries scored in 38.0s")
+        def fake_score(command, *args, stdout, **kwargs):
+            stdout.write(f"{command}: ran")
 
         call_command.side_effect = fake_score
         summary = jobs.score_accuracy()
-        call_command.assert_called_once()
-        self.assertEqual(call_command.call_args.args, ("score_accuracy",))
-        self.assertEqual(summary, "2026-11-11 to 2026-11-17: 412 queries scored in 38.0s")
+        # The replay score, then the live-pace settling that rides the same
+        # nightly slot (#230).
+        assert [call.args for call in call_command.call_args_list] == [
+            ("score_accuracy",),
+            ("score_live",),
+        ]
+        self.assertEqual(summary, "score_accuracy: ran\nscore_live: ran")
 
     def test_the_job_is_on_the_nightly_schedule_after_the_import(self):
         self.assertEqual(all_jobs()["score_accuracy"].schedule, "53 10 * * *")

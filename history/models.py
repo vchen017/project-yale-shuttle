@@ -268,6 +268,59 @@ class AccuracySnapshot(models.Model):
         return timezone.localtime(self.computed_at)
 
 
+class LivePrediction(models.Model):
+    """A rider-visible prediction, recorded at the moment it was shown (#230).
+
+    The recorded polls are five minutes apart, so every replay of our
+    accuracy scores an answer aged by the query offset — the live feed a
+    rider's page reads is fresh (#229). Each row is one answer predict_minutes
+    gave a rider right now: the board and the AI tool, the two callers that
+    ask about now with the live feed on. The nightly score_live job settles
+    each row against the arrival the history says really came next.
+
+    `layer` is what answered: `countdown` (the fused live answer), `history`
+    (the far-off agreement), or `history-fallback` (no fresh poll — the case
+    a replay can mostly only test, since recorded polls are rarely fresh at
+    query time). No user is recorded, and a write that fails is dropped:
+    telemetry never breaks a page.
+    """
+
+    class Layer(models.TextChoices):
+        COUNTDOWN = "countdown", "Countdown"
+        HISTORY = "history", "History agreement"
+        FALLBACK = "history-fallback", "History fallback"
+
+    route_id = models.IntegerField()
+    stop_id = models.IntegerField()
+    predicted_minutes = models.FloatField()
+    predicted_at = models.DateTimeField()
+    layer = models.CharField(max_length=16, choices=Layer.choices)
+    # Scoring: settled rows have been scored; actual_minutes is null when the
+    # history can't settle the row (no arrival within the horizon — end of
+    # service, or an import gap), which is never counted against the rate.
+    settled = models.BooleanField(default=False, db_index=True)
+    actual_minutes = models.FloatField(null=True, blank=True)
+    error_minutes = models.FloatField(null=True, blank=True)
+    scored_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-predicted_at"]
+        indexes = [
+            # The scorer's scan: everything old enough to settle.
+            models.Index(fields=["settled", "predicted_at"]),
+            # The trajectory read: one pair's answers over time — the
+            # vanished-bus signal at live pace, consecutive rows minutes
+            # apart, that the five-minute polls can't show.
+            models.Index(fields=["route_id", "stop_id", "predicted_at"]),
+        ]
+
+    def __str__(self):
+        return (
+            f"route {self.route_id} stop {self.stop_id} in {self.predicted_minutes:g} min "
+            f"({self.predicted_at:%H:%M}, {self.layer})"
+        )
+
+
 class RiderReport(models.Model):
     """A rider's report that a bus never came or skipped their stop (#6).
 
