@@ -37,7 +37,8 @@
                   {% for name in plan.route_names %}<span class="badge text-bg-secondary me-1">{{ name }}</span>{% endfor %}
                 {% endif %}
                 Board at <a href="{% url 'stop' plan.plan.board_at.id %}">{{ plan.plan.board_at.name }}</a>
-                {% if plan.row %}<span class="cal-live">bus in {{ plan.bus_minutes }} min · {% if plan.bus_minutes == plan.row.ours %}our guess{% else %}the feed{% endif %}</span>{% endif %}
+                {% if plan.row %}<span class="cal-live">bus in {{ plan.bus_minutes }} min · {% if plan.bus_minutes == plan.row.ours %}{% if plan.row.unofficial %}our estimate{% else %}our guess{% endif %}{% else %}the feed{% endif %}</span>{% endif %}
+                {% if plan.row.unofficial %}<span class="badge text-bg-secondary">not on the official route</span>{% endif %}
               </span>
             </li>
             <li class="cal-step">

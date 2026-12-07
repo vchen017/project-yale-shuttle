@@ -10,7 +10,7 @@ from accessibility import services as accessibility
 from places import services as saved_places
 
 from . import answer as trip_answer
-from . import downtowner, places, trips
+from . import corrections, downtowner, places, trips
 from .downtowner import FeedUnavailable
 from .forms import TripForm
 from .network import network
@@ -65,6 +65,7 @@ def stop(request, stop_id):
         "transit/stop.html",
         {
             "stop": by_id[stop_id],
+            "closed_note": corrections.closed_note(stop_id),
             "destination": destination,
             "board": step_free.board if step_free else board,
             "step_free": step_free,

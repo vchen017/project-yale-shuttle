@@ -20,6 +20,9 @@
           {% elif row.step_free == "bus" %}
             <span class="badge text-bg-success"><i class="bi bi-person-wheelchair me-1" aria-hidden="true"></i>step-free bus{{ row.official|length|pluralize:"es" }} only</span>
           {% endif %}
+          {% if row.unofficial %}
+            <span class="badge text-bg-secondary"><i class="bi bi-signpost-split me-1" aria-hidden="true"></i>not on the official route</span>
+          {% endif %}
           {% if row.detoured %}
             <span class="badge text-bg-warning">
               <i class="bi bi-cone-striped me-1" aria-hidden="true"></i>possible detour
@@ -43,7 +46,7 @@
           </div>
           {% if row.ours is not None %}
             <div class="col-6">
-              <div class="small text-body-secondary">Our prediction</div>
+              <div class="small text-body-secondary">{% if row.unofficial %}Our estimate, from the bus's position{% else %}Our prediction{% endif %}</div>
               <div class="fs-4 fw-bold lh-sm text-primary">{% if row.ours == 0 %}Now{% else %}{{ row.ours }} min{% endif %}</div>
             </div>
           {% elif row.ours_for_other_bus %}
