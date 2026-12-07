@@ -56,7 +56,7 @@
         <ol class="trip-steps list-unstyled mb-2">
           <li>
             <i class="bi bi-person-walking" aria-hidden="true"></i>
-            <div>{% if plan.walk_to_stop %}Walk {{ plan.walk_to_stop }} min to{% else %}Start at{% endif %} the <a href="{{ plan.board_at.url }}">{{ plan.board_at.name }}</a> stop</div>
+            <div>{% if plan.walk_to_stop %}Walk {{ plan.walk_to_stop }} min to{% else %}Start at{% endif %} the <a href="{{ plan.board_at.url }}">{{ plan.board_at.name }}</a> stop{% if plan.board_at.note %}<div class="small text-body-secondary"><i class="bi bi-signpost-2 me-1" aria-hidden="true"></i>{{ plan.board_at.note }}</div>{% endif %}</div>
           </li>
           <li>
             <i class="bi bi-bus-front" aria-hidden="true"></i>
