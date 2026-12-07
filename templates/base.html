@@ -95,7 +95,7 @@
     <a class="tab-bar-item{% if here == 'when-to-leave' %} active" aria-current="page{% endif %}" href="{% url 'when-to-leave' %}"><i class="bi bi-clock-fill" aria-hidden="true"></i>Next trip</a>
     <a class="tab-bar-item{% if here == 'stops' or here == 'stop' or here == 'trip' %} active" aria-current="page{% endif %}" href="{% url 'stops' %}"><i class="bi bi-bus-front-fill" aria-hidden="true"></i>Buses</a>
     <a class="tab-bar-item{% if here == 'home' %} active" aria-current="page{% endif %}" href="{% url 'home' %}#stops"><i class="bi bi-map-fill" aria-hidden="true"></i>Map</a>
-    <a class="tab-bar-item{% if here == 'me' or here == 'my-places' or here == 'place-edit' or here == 'place-delete' or here == 'calendar' or here == 'notifications' or here == 'login' or here == 'signup' %} active" aria-current="page{% endif %}" href="{% url 'me' %}"><i class="bi bi-person-circle" aria-hidden="true"></i>Me</a>
+    <a class="tab-bar-item{% if here == 'me' or here == 'my-places' or here == 'place-edit' or here == 'place-delete' or here == 'calendar' or here == 'notifications' or here == 'settings' or here == 'delete-account' or here == 'login' or here == 'signup' %} active" aria-current="page{% endif %}" href="{% url 'me' %}"><i class="bi bi-person-circle" aria-hidden="true"></i>Me</a>
   </nav>
   {% endwith %}
   {% endif %}

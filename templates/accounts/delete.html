@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Delete my account · Yale Shuttle{% endblock %}
+{% block content %}
+{# Confirm deleting the account (#9) #}
+<div class="account-page mx-auto">
+  <h1 class="h4 mb-3 text-danger"><i class="bi bi-trash me-2" aria-hidden="true"></i>Delete my account?</h1>
+  <p>This deletes your account and everything tied to it: your calendar and its events, saved places, crowding and missed-bus reports, shared trip links, notification devices and past alerts. You will be logged out. It cannot be undone.</p>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "registration/_fields.html" %}
+    <div class="d-grid gap-2 mt-3">
+      <button class="btn btn-danger" type="submit">Yes, delete my account</button>
+      <a class="btn btn-outline-secondary" href="{% url 'settings' %}">Keep my account</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

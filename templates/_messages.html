@@ -1,0 +1,5 @@
+{% for message in messages %}
+  <div class="alert {{ message.tags }} d-flex gap-2" role="status">
+    <i class="bi {% if message.level_tag == 'success' %}bi-check-circle-fill{% elif message.level_tag == 'warning' %}bi-exclamation-triangle-fill{% else %}bi-info-circle-fill{% endif %}" aria-hidden="true"></i><div>{{ message }}</div>
+  </div>
+{% endfor %}
