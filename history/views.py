@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST, require_safe
 from core.dates import parse_date_range
 from transit import downtowner
 
-from . import accuracy, reports
+from . import accuracy, live, reports
 from .forms import ReliabilityForm
 from .models import AccuracySnapshot, RiderReport
 
@@ -92,6 +92,9 @@ def accuracy_dashboard(request):
     context = {
         "start": start, "end": end, "error": error, "today": timezone.localdate(),
         "on_time_baseline": accuracy.ON_TIME_BASELINE, "on_time_goal": accuracy.ON_TIME_GOAL,
+        # The live-pace score (#230): what riders actually saw, scored at the
+        # freshness the replay can't test — next to it, not instead of it.
+        "live": live.summary(),
     }
     if snapshot is None:
         context["saved"] = AccuracySnapshot.objects.all()[:6]
