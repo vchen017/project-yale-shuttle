@@ -63,7 +63,8 @@ def disconnect(request):
     """Remove the rider's calendar and the events imported from it (#25)."""
     services.remove(request.user)
     messages.success(request, "Disconnected your calendar and deleted its events.")
-    return redirect("calendar")
+    # The settings page (#9) has this button too, and returns there.
+    return redirect("settings" if request.POST.get("next") == "settings" else "calendar")
 
 
 @login_required

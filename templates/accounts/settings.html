@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Settings · Yale Shuttle{% endblock %}
+{% block content %}
+{# Settings and my data (#9): disconnect the calendar, delete the account #}
+<div class="account-page mx-auto">
+  <h1 class="h4 mb-3"><i class="bi bi-sliders text-primary me-2" aria-hidden="true"></i>Settings and my data</h1>
+  {% include "_messages.html" %}
+
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h6 text-uppercase text-body-secondary mb-2">Calendar</h2>
+      {% if calendar %}
+        <p class="text-break mb-2">Connected: <span class="text-body-secondary">{{ calendar.ics_url }}</span></p>
+        <p class="small text-body-secondary">Disconnecting removes the calendar address and every event we imported from it.</p>
+        <form method="post" action="{% url 'calendar-disconnect' %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="settings">
+          <button class="btn btn-outline-danger" type="submit"><i class="bi bi-calendar-x me-2" aria-hidden="true"></i>Disconnect calendar</button>
+        </form>
+      {% else %}
+        <p class="mb-0 text-body-secondary">No calendar is connected. <a href="{% url 'calendar' %}">Connect one</a></p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card border-danger">
+    <div class="card-body">
+      <h2 class="h6 text-uppercase text-danger mb-2">Delete my account</h2>
+      {% if can_delete %}
+        <p class="small text-body-secondary">This deletes your account and all of its data: your calendar and events, saved places, crowding and missed-bus reports, shared trip links, notification devices and past alerts. It cannot be undone.</p>
+        <a class="btn btn-danger" href="{% url 'delete-account' %}"><i class="bi bi-trash me-2" aria-hidden="true"></i>Delete my account</a>
+      {% else %}
+        <p class="mb-0 text-body-secondary">This is a demo login, so it can't be deleted.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
