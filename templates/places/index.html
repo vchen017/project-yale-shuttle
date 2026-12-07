@@ -4,11 +4,7 @@
 <h1 class="h3 mb-1">My places</h1>
 <p class="text-body-secondary mb-4">Save your Home and the places you often go. They come up first in <a href="{% url 'stops' %}">Find your bus</a>, so you don't have to search for them. Only you can see them.</p>
 
-{% for message in messages %}
-  <div class="alert alert-success d-flex gap-2" role="status">
-    <i class="bi bi-check-circle-fill" aria-hidden="true"></i><div>{{ message }}</div>
-  </div>
-{% endfor %}
+{% include "_messages.html" %}
 
 <div class="row g-4">
   <div class="col-lg-7 order-lg-2">
