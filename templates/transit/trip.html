@@ -60,7 +60,9 @@
           </li>
           <li>
             <i class="bi bi-bus-front" aria-hidden="true"></i>
-            <div>Take the shuttle to <strong>{{ plan.get_off_at.name }}</strong></div>
+            <div>Take the shuttle to <strong>{{ plan.get_off_at.name }}</strong>
+              {% if answer.instead_of %}<div class="small text-body-secondary"><i class="bi bi-lightning-charge me-1" aria-hidden="true"></i>Getting off here instead of at {{ answer.instead_of }} gets you there about {{ answer.minutes_saved }} min sooner: the bus takes longer to reach {{ answer.instead_of }}.</div>{% endif %}
+            </div>
           </li>
           {% if plan.walk_from_stop %}
             <li>
