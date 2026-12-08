@@ -385,6 +385,10 @@ class DemoSeedTests(TestCase):
             mock.patch("calendars.views.network", return_value=feed()),
             mock.patch("calendars.views.network_at", side_effect=feed_at),
             mock.patch("calendars.plans.next_buses", return_value=Board(running=True, rows=[])),
+            # The office hours always sit 40 to 45 minutes away, inside the live
+            # window, where the plan reads the feed's countdowns to choose the
+            # boarding stop (#241). No bus there: it keeps the stop it planned.
+            mock.patch("transit.downtowner.etas", return_value=[]),
         ):
             return self.client.get(reverse("when-to-leave")).content.decode()
 
