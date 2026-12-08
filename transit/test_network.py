@@ -3,7 +3,7 @@ they don't collide with the next-buses page's tests in transit/test_next_buses.p
 
 from unittest import mock
 
-from django.test import SimpleTestCase, override_settings
+from django.test import TestCase, override_settings
 from django.urls import path
 
 from transit import network
@@ -27,7 +27,7 @@ STOPS = [
 
 
 @mock.patch("transit.downtowner.stops", return_value=STOPS)
-class NetworkTests(SimpleTestCase):
+class NetworkTests(TestCase):
     @mock.patch("transit.downtowner.routes", return_value=ROUTES)
     def test_only_the_routes_running_now_and_the_stops_they_serve(self, routes, stops):
         result = network.network()

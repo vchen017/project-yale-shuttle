@@ -11,7 +11,7 @@ from collections import defaultdict
 
 from django.urls import NoReverseMatch, reverse
 
-from . import downtowner
+from . import corrections, downtowner
 
 DEFAULT_COLOR = "00356b"  # Yale blue, for a route the feed gives no usable colour
 _HEX_COLOR = re.compile(r"^[0-9A-Fa-f]{6}$")
@@ -19,6 +19,9 @@ _HEX_COLOR = re.compile(r"^[0-9A-Fa-f]{6}$")
 
 def network():
     """The routes running now, and the stops they serve.
+
+    Corrections we hold (transit.corrections, #54) are applied: stops a route
+    really serves though the feed doesn't list them, stops moved or closed.
 
     Late at night, when no route runs, it returns every route and its stops,
     with `running` False, so the map still shows where the shuttles go.
@@ -33,6 +36,7 @@ def network():
         for stop_id in route.get("stops") or []:
             routes_at[stop_id].append(route["id"])
 
+    feed_stops = [stop for stop in downtowner.stops() if stop.get("lat") is not None and stop.get("lon") is not None]
     stops = [
         {
             "id": stop["id"],
@@ -42,10 +46,10 @@ def network():
             "routes": routes_at[stop["id"]],
             "url": stop_url(stop["id"]),
         }
-        for stop in downtowner.stops()
-        if stop["id"] in routes_at and stop.get("lat") is not None and stop.get("lon") is not None
+        for stop in feed_stops
+        if stop["id"] in routes_at
     ]
-    return {
+    net = corrections.apply({
         "running": bool(running),
         "routes": [
             {
@@ -59,7 +63,10 @@ def network():
             for route in shown
         ],
         "stops": stops,
-    }
+    }, {stop["id"]: stop for stop in feed_stops})
+    for stop in net["stops"]:
+        stop.setdefault("url", stop_url(stop["id"]))  # a stop a correction added
+    return net
 
 
 def stop_url(stop_id):

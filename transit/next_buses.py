@@ -24,6 +24,7 @@ from history.predictions import (
     stored_corrections,
 )
 
+from . import corrections as stop_corrections
 from . import downtowner
 from .network import network, text_color
 
@@ -49,6 +50,10 @@ class Row:
     # can be stale (#54).
     detoured: bool = False
     ours: int | None = None  # whole minutes, or None when we have no prediction
+    # True when the feed's list for this route leaves the stop out but we know
+    # the route serves it (#54, transit.corrections). Its time is then
+    # estimated from the bus's position, not predicted from history (#23).
+    unofficial: bool = False
     # Whole minutes since the soonest bus's GPS last reported, once that's
     # older than STALE_AFTER_MINUTES; None when it's fresh or we can't tell.
     last_seen: int | None = None
@@ -141,6 +146,7 @@ def next_buses(stop_id, destination_id=None):
         return Board(running=False, rows=[])
 
     routes_at = {stop["id"]: set(stop["routes"]) for stop in net["stops"]}
+    unofficial_here = next((set(stop.get("unofficial_routes", [])) for stop in net["stops"] if stop["id"] == stop_id), set())
     serving = routes_at.get(stop_id, set())
     if destination_id is not None:
         serving &= routes_at.get(destination_id, set())
@@ -161,6 +167,13 @@ def next_buses(stop_id, destination_id=None):
             names[arrival["route_id"]].append(arrival["bus_name"])
             soonest_bus.setdefault(arrival["route_id"], arrival["bus_id"])
     ages = bus_ages()
+    this_stop = next((stop for stop in net["stops"] if stop["id"] == stop_id), None)
+    buses = None
+    if unofficial_here:
+        try:
+            buses = downtowner.buses()
+        except downtowner.FeedUnavailable:
+            buses = []
     # One read of every walked route's newest stop list for all the rows'
     # served checks, instead of one query per route (the same batch the
     # accuracy scoring takes, #17).
@@ -177,7 +190,13 @@ def next_buses(stop_id, destination_id=None):
         # servers import the recorded polls once a night, and that guess got
         # riders to the stop before the bus 49% of the time when replayed,
         # against 78% for this one. Trip plans and the trip page plan around it.
-        ours = predict_minutes(route["id"], stop_id, current_by_route=current_by_route)
+        unofficial = route["id"] in unofficial_here
+        if unofficial:
+            # The route's list leaves this stop out, so history has nothing at
+            # it and the feed gives no countdown: read it off the bus (#54).
+            ours = stop_corrections.estimate_minutes(route["path"], this_stop, buses, route["id"])
+        else:
+            ours = predict_minutes(route["id"], stop_id, current_by_route=current_by_route)
         age = ages.get(soonest_bus.get(route["id"]))
         too_old = age is not None and age > HIDE_PREDICTION_AFTER_MINUTES * 60
         rows.append(
@@ -189,6 +208,7 @@ def next_buses(stop_id, destination_id=None):
                 official=minutes[route["id"]],  # already soonest first, like etas()
                 bus_names=names[route["id"]],
                 detoured=route["id"] in detoured,
+                unofficial=unofficial,
                 ours=None if ours is None or too_old else round(ours),
                 last_seen=int(age // 60) if age is not None and age > STALE_AFTER_MINUTES * 60 else None,
                 ours_hidden=too_old and ours is not None,
