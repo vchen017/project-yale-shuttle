@@ -5,6 +5,7 @@ Django admin's messagelist too. One real flow per level, so a template that
 stops including the partial fails here."""
 
 from django.contrib.auth import get_user_model
+from django.template.loader import render_to_string
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -45,3 +46,9 @@ class FlashMessageTests(TestCase):
         self.assertContains(response, "Notifications aren&#x27;t set up on this server yet.")
         self.assertContains(response, "alert alert-danger")
         self.assertContains(response, "bi-x-circle-fill")
+
+    def test_the_partial_renders_nothing_when_there_are_no_messages(self):
+        # A {# #} comment can't span lines: everything after its first newline
+        # renders as literal text, on every page that includes the partial.
+        # One did, live on the home page, after #235 (#244).
+        self.assertEqual(render_to_string("_messages.html").strip(), "")

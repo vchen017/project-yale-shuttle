@@ -1,6 +1,4 @@
-{# Flash messages (#234): the class comes from the level, since Django's tags
-   ("success") aren't Bootstrap's ("alert-success") and a MESSAGE_TAGS remap
-   would restyle the Django admin's messagelist too. #}
+{# Flash messages (#234): the class comes from the level, since Django's tags ("success") aren't Bootstrap's ("alert-success") and a MESSAGE_TAGS remap would restyle the Django admin's messagelist too. A comment here must stay on one line: one that spans lines renders its text on every page that includes this partial (#244). #}
 {% for message in messages %}
   <div class="alert {% if message.level_tag == 'success' %}alert-success{% elif message.level_tag == 'warning' %}alert-warning{% elif message.level_tag == 'error' %}alert-danger{% else %}alert-info{% endif %} d-flex gap-2" role="status">
     <i class="bi {% if message.level_tag == 'success' %}bi-check-circle-fill{% elif message.level_tag == 'warning' %}bi-exclamation-triangle-fill{% elif message.level_tag == 'error' %}bi-x-circle-fill{% else %}bi-info-circle-fill{% endif %}" aria-hidden="true"></i><div>{{ message }}</div>
