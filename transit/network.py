@@ -3,6 +3,9 @@ stops they serve, from the live feed (#71).
 
     network() -> {"running": True, "routes": [...], "stops": [...]}
 
+network_at() is the same network for a later hour, the one a trip planned for
+tonight's event rides on (#237).
+
 Each stop links to its next-buses page (#24) once that page exists.
 """
 
@@ -29,8 +32,27 @@ def network():
     """
     every_route = downtowner.routes()
     running = [route for route in every_route if route.get("active")]
-    shown = running or every_route
+    return _network(running or every_route, running=bool(running))
 
+
+def network_at(at, route_ids):
+    """The network at a later time `at`, for a trip planned ahead (#237): the
+    routes in `route_ids`, the ones the recorded polls say run then
+    (calendars.plans.routes_running_at), whether or not the feed has them
+    running now, and the stops they serve, with the corrections in force at
+    `at` instead of now. In the afternoon the feed has no night Blue running,
+    so network() has neither it nor a stop it really serves only at night,
+    and a plan for tonight's event needs both. A route the feed no longer
+    lists is left out. Raises downtowner.FeedUnavailable when the feed is
+    down."""
+    shown = [route for route in downtowner.routes() if route["id"] in route_ids]
+    return _network(shown, running=bool(shown), at=at)
+
+
+def _network(shown, running, at=None):
+    """The network of the routes in `shown` (the feed's route dicts): their
+    stops, with the corrections in force at `at` (default now) applied.
+    `running` is what the answer says about whether any route runs."""
     routes_at = defaultdict(list)  # stop id -> ids of the shown routes that serve it
     for route in shown:
         for stop_id in route.get("stops") or []:
@@ -50,7 +72,7 @@ def network():
         if stop["id"] in routes_at
     ]
     net = corrections.apply({
-        "running": bool(running),
+        "running": running,
         "routes": [
             {
                 "id": route["id"],
@@ -63,7 +85,7 @@ def network():
             for route in shown
         ],
         "stops": stops,
-    }, {stop["id"]: stop for stop in feed_stops})
+    }, {stop["id"]: stop for stop in feed_stops}, at=at)
     for stop in net["stops"]:
         stop.setdefault("url", stop_url(stop["id"]))  # a stop a correction added
     return net
