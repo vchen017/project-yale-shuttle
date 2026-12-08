@@ -62,6 +62,8 @@ from .trips import (
 # standing at a stop for two minutes. Tune it here.
 BUFFER_MINUTES = 2
 MAX_ALTERNATIVES = 10  # other get-off stops looked at, nearest the destination first
+MAX_BOARDINGS = 4  # boarding stops looked at, nearest the start first
+MAX_LANDINGS = 5  # get-off stops tried for each of them
 MIN_GAIN_MINUTES = 2  # a different stop has to arrive this much sooner: not worth a change for less
 
 RIDE = "ride"  # a bus to catch
@@ -226,6 +228,75 @@ def faster_get_off(plan, route_id, destination, stops, now=None):
     if best is None:
         return plan, 0
     return replace(plan, get_off_at=best[1], walk_from_stop=best[2]), planned - best[0]
+
+
+def faster_boarding(plan, origin, destination, stops, now=None):
+    """(plan, minutes saved): the plan with the boarding stop, and the get-off
+    stop that goes with it, that get the rider to `destination` soonest, or the
+    plan itself and 0.
+
+    trips.plan() picks the stops with the least walking, but two stops a short
+    walk apart can sit on different routes (Orange St and Whitney Ave near
+    Evans Hall), and the nearer one may have the later bus. For the few stops
+    nearest `origin`, take each route's soonest bus the rider can reach in
+    time, and for each stop near the destination the same bus's feed
+    countdown there, so layover waits count. The trip that arrives soonest
+    wins when it beats the planned one by MIN_GAIN_MINUTES. With no ride time
+    for the planned trip there is nothing to compare, so the plan stays; a
+    feed that goes down halfway does the same."""
+    asked = {}
+
+    def feed(stop_id):
+        if stop_id not in asked:
+            asked[stop_id] = sorted(downtowner.etas(stop_id), key=lambda a: a["minutes"])
+        return asked[stop_id]
+
+    def nearest(point, count, reach):
+        by_distance = sorted(
+            ((meters_between(point, (s["lat"], s["lon"])), s) for s in stops),
+            key=lambda pair: pair[0],
+        )
+        return [(m, s) for m, s in by_distance[:count] if m <= reach]
+
+    reach = plan.walk_all_the_way * WALK_METERS_PER_MINUTE  # farther than walking all the way is pointless
+    try:
+        current = None  # soonest the planned stops get there, minutes from now
+        best = None  # (minutes from now, board stop, get-off stop, walk to, walk from)
+        for to_board, board in nearest(origin, MAX_BOARDINGS, reach):
+            walk_to = 0 if to_board < AT_THE_STOP_METERS else walk_minutes(to_board)
+            for route_id in board["routes"]:
+                bus = next(
+                    (
+                        a for a in feed(board["id"])
+                        if a["route_id"] == route_id and a["bus_id"] is not None and a["minutes"] >= walk_to
+                    ),
+                    None,
+                )
+                if bus is None:
+                    continue
+                landings = nearest(destination, MAX_LANDINGS, reach)
+                if plan.get_off_at["id"] not in [s["id"] for _, s in landings]:
+                    landings.append((meters_between(destination, (plan.get_off_at["lat"], plan.get_off_at["lon"])), plan.get_off_at))
+                for to_end, landing in landings:
+                    if route_id not in landing["routes"] or landing["id"] == board["id"]:
+                        continue
+                    ride = _ride_minutes(bus, feed(landing["id"]))
+                    if ride is None:
+                        continue
+                    walk_from = 0 if to_end < AT_THE_STOP_METERS else walk_minutes(to_end)
+                    total = bus["minutes"] + ride + walk_from
+                    if board["id"] == plan.board_at["id"] and landing["id"] == plan.get_off_at["id"]:
+                        current = total if current is None else min(current, total)
+                    if best is None or total < best[0]:
+                        best = (total, board, landing, walk_to, walk_from)
+    except downtowner.FeedUnavailable:
+        return plan, 0
+    if best is None or current is None or best[0] + MIN_GAIN_MINUTES > current:
+        return plan, 0
+    _, board, landing, walk_to, walk_from = best
+    if board["id"] == plan.board_at["id"]:
+        return plan, 0  # the same boarding stop: faster_get_off moves the get-off stop and says so
+    return replace(plan, board_at=board, get_off_at=landing, walk_to_stop=walk_to, walk_from_stop=walk_from), current - best[0]
 
 
 def with_faster_get_off(plan, board, current, destination, stops, walk_all_the_way, now=None):

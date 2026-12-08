@@ -33,7 +33,7 @@ from django.utils import timezone
 from buildings.search import search as building_search
 from history.models import RouteStatus
 from transit import downtowner, trips
-from transit.answer import faster_get_off
+from transit.answer import faster_boarding, faster_get_off
 from transit.next_buses import next_buses
 
 # How soon before an event the live board still answers "your bus is N
@@ -154,6 +154,11 @@ def plan_event(event, home, *, now, stops, routes_by_id, running_at=None):
 
     if event.start - now <= LIVE_WINDOW:
         try:
+            # Stops a short walk apart can have different buses: board where
+            # the trip arrives soonest, not only where the walk is shortest.
+            plan, _ = faster_boarding(
+                plan, (home.lat, home.lon), (building["lat"], building["lon"]), plan_stops, now
+            )
             board = next_buses(plan.board_at["id"], plan.get_off_at["id"])
         except downtowner.FeedUnavailable:
             board = None  # fall through to the estimate; the page never waits on the feed
@@ -189,6 +194,7 @@ def plan_event(event, home, *, now, stops, routes_by_id, running_at=None):
                 **plan_info,
             )
 
+    plan = plan_info["plan"]  # no live bus to catch: the estimate uses the plan as it stood
     return EventPlan(
         leave_by=event.start - dt.timedelta(minutes=plan.walk_from_stop) - TYPICAL_WAIT - dt.timedelta(minutes=plan.walk_to_stop),
         estimate=True,

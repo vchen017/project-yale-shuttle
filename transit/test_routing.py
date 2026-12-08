@@ -191,3 +191,81 @@ class TripPageTests(TestCase):
         )
         self.assertEqual(response.context["plan"].get_off_at["id"], 30)
         self.assertNotContains(response, "Getting off here instead")
+
+
+ORIGIN = (GROVE["lat"], GROVE["lon"])
+# A stop of another route 200 m north of the start: 3 min on foot. Both routes end at Union Station.
+ORANGE = {"id": 6, "name": "Orange St", "lat": 41.3148, "lon": -72.925, "routes": [2], "url": "/stops/6/"}
+UNION_BOTH = {**UNION, "routes": [1, 2]}
+BOARD_STOPS = [GROVE, ORANGE, UNION_BOTH]
+
+
+def by_stop(table):
+    def answer(stop_id):
+        arrivals = table.get(stop_id, [])
+        if arrivals is FeedUnavailable:
+            raise FeedUnavailable("down")
+        return arrivals
+
+    return mock.patch("transit.answer.downtowner.etas", side_effect=answer)
+
+
+class FasterBoardingTests(SimpleTestCase):
+    def plan(self):
+        return Plan(board_at=GROVE, get_off_at=UNION_BOTH, walk_to_stop=0, walk_from_stop=0, walk_all_the_way=40)
+
+    def faster(self, table):
+        with by_stop(table):
+            return answers.faster_boarding(self.plan(), ORIGIN, (UNION["lat"], UNION["lon"]), BOARD_STOPS, NOW)
+
+    def test_it_boards_at_the_stop_whose_bus_gets_there_sooner(self):
+        # Route 1 is at Grove in 12 and at Union in 20; route 2 is at Orange St in 4 and at Union in 12.
+        better, saved = self.faster(
+            {
+                GROVE["id"]: [eta(12, bus_id=1, route_id=1)],
+                ORANGE["id"]: [eta(4, bus_id=2, route_id=2)],
+                UNION["id"]: [eta(20, bus_id=1, route_id=1), eta(12, bus_id=2, route_id=2)],
+            }
+        )
+        self.assertEqual(better.board_at["id"], ORANGE["id"])
+        self.assertEqual(better.walk_to_stop, 3)
+        self.assertEqual(saved, 8)
+
+    def test_it_keeps_the_plan_when_the_gain_is_under_the_minimum(self):
+        plan = self.plan()
+        with by_stop(
+            {
+                GROVE["id"]: [eta(5, bus_id=1, route_id=1)],
+                ORANGE["id"]: [eta(4, bus_id=2, route_id=2)],
+                UNION["id"]: [eta(13, bus_id=1, route_id=1), eta(12, bus_id=2, route_id=2)],
+            }
+        ):
+            same, saved = answers.faster_boarding(plan, ORIGIN, (UNION["lat"], UNION["lon"]), BOARD_STOPS, NOW)
+        self.assertIs(same, plan)
+        self.assertEqual(saved, 0)
+
+    def test_a_bus_the_rider_cannot_walk_to_in_time_is_not_used(self):
+        # Route 2's bus is at Orange St in 2, but the walk there is 3.
+        plan = self.plan()
+        with by_stop(
+            {
+                GROVE["id"]: [eta(12, bus_id=1, route_id=1)],
+                ORANGE["id"]: [eta(2, bus_id=2, route_id=2)],
+                UNION["id"]: [eta(20, bus_id=1, route_id=1), eta(10, bus_id=2, route_id=2)],
+            }
+        ):
+            same, _ = answers.faster_boarding(plan, ORIGIN, (UNION["lat"], UNION["lon"]), BOARD_STOPS, NOW)
+        self.assertIs(same, plan)
+
+    def test_with_no_ride_time_for_the_planned_trip_the_plan_stays(self):
+        plan = self.plan()
+        with by_stop({GROVE["id"]: [eta(12, bus_id=1, route_id=1)], ORANGE["id"]: [eta(4, bus_id=2, route_id=2)],
+                      UNION["id"]: [eta(12, bus_id=2, route_id=2)]}):
+            same, _ = answers.faster_boarding(plan, ORIGIN, (UNION["lat"], UNION["lon"]), BOARD_STOPS, NOW)
+        self.assertIs(same, plan)
+
+    def test_a_feed_that_goes_down_leaves_the_plan(self):
+        plan = self.plan()
+        with by_stop({GROVE["id"]: [eta(12, bus_id=1, route_id=1)], ORANGE["id"]: FeedUnavailable}):
+            same, _ = answers.faster_boarding(plan, ORIGIN, (UNION["lat"], UNION["lon"]), BOARD_STOPS, NOW)
+        self.assertIs(same, plan)
