@@ -8,11 +8,7 @@
     <a class="ms-3" href="{% url 'crowding-summary' %}"><i class="bi bi-table me-1" aria-hidden="true"></i>Crowding by route and time</a></p>
 {% endif %}
 
-{% for message in messages %}
-  <div class="alert alert-success d-flex gap-2" role="status">
-    <i class="bi bi-check-circle-fill" aria-hidden="true"></i><div>{{ message }}</div>
-  </div>
-{% endfor %}
+{% include "_messages.html" %}
 
 <div class="row g-4">
   <div class="col-lg-4">

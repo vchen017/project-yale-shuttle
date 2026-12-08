@@ -8,11 +8,7 @@
   {% if user.is_staff %}<a href="{% url 'accuracy-dashboard' %}"><i class="bi bi-graph-up me-1" aria-hidden="true"></i>See the accuracy dashboard</a>{% endif %}
 </p>
 
-{% for message in messages %}
-  <div class="alert alert-success d-flex gap-2" role="status">
-    <i class="bi bi-check-circle-fill" aria-hidden="true"></i><div>{{ message }}</div>
-  </div>
-{% endfor %}
+{% include "_messages.html" %}
 
 <div class="row g-4">
   <div class="col-lg-4">
