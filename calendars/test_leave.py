@@ -81,6 +81,11 @@ class LeavePageTests(TestCase):
         no_card = mock.patch("calendars.views.next_trip.next_plan", return_value=None)
         no_card.start()
         self.addCleanup(no_card.stop)
+        # A live plan's faster get-off (#239) reads the feed's countdowns near
+        # the event: no bus there, so the plan keeps its stop.
+        no_feed = mock.patch("transit.downtowner.etas", return_value=[])
+        no_feed.start()
+        self.addCleanup(no_feed.stop)
         self.user = User.objects.create_user("rider", password="not-the-real-password")
         self.client.force_login(self.user)
         # By Union Station, as in the trip tests: the stop is at Home's door.
