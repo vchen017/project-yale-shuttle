@@ -265,7 +265,7 @@ def feed_by_stop(etas_by_stop, routes):
         response = mock.MagicMock()
         response.__enter__.return_value = response
         stop = parse_qs(parts.query)["stop"][0]
-        response.read.return_value = json.dumps(etas_by_stop[stop]).encode()
+        response.read.return_value = json.dumps(etas_by_stop.get(stop, feed_etas(stop))).encode()
         return response
 
     return urlopen

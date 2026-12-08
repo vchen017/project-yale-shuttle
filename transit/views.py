@@ -101,6 +101,10 @@ def trip(request):
         origin = (ends["from"]["lat"], ends["from"]["lon"])
         destination = (ends["to"]["lat"], ends["to"]["lon"])
         plan = trips.plan(origin, destination, choices)
+        if plan:
+            # Stops a short walk apart can have different buses: board where
+            # the trip arrives soonest, not only where the walk is shortest.
+            plan, _ = trip_answer.faster_boarding(plan, origin, destination, choices, timezone.now())
         board = next_buses(plan.board_at["id"], plan.get_off_at["id"]) if plan else None
         walk_all_the_way = trips.walk_minutes(trips.meters_between(origin, destination))
         now = timezone.now()
