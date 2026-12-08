@@ -28,6 +28,15 @@ the two stops, whichever number said when it comes: a duration, so it doesn't
 depend on that rule. When the feed doesn't show the bus at the second stop we
 say nothing about the ride rather than guess.
 
+Where to get off is chosen by time, not only by distance: trips.plan() picks
+the stops with the least walking, but a bus can sit at a stop on the way (the
+Union Station layover is about 20 minutes), so the stop nearest the
+destination can be the slowest to reach. faster_get_off() looks at the other
+stops of the same route near the destination, takes the same bus's feed
+countdown at each, and moves the get-off stop earlier or later when the ride
+plus the walk from there arrives MIN_GAIN_MINUTES or more sooner. Every page
+that plans a trip calls it, so the rule is the same everywhere.
+
 route_segment() cuts the stretch of a route's drawn path between two stops,
 for the trip map.
 
@@ -36,17 +45,24 @@ trip page.
 """
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.utils import timezone
 
 from . import downtowner
-from .trips import meters_between
+from .trips import (
+    AT_THE_STOP_METERS,
+    WALK_METERS_PER_MINUTE,
+    meters_between,
+    walk_minutes,
+)
 
 # Minutes to be at the stop before the bus: walking paces and the feed's
 # countdowns are both rough, and missing a shuttle costs far more than
 # standing at a stop for two minutes. Tune it here.
 BUFFER_MINUTES = 2
+MAX_ALTERNATIVES = 10  # other get-off stops looked at, nearest the destination first
+MIN_GAIN_MINUTES = 2  # a different stop has to arrive this much sooner: not worth a change for less
 
 RIDE = "ride"  # a bus to catch
 NO_BUS = "no-bus"  # a route links the stops, but no bus we know of can be caught
@@ -70,6 +86,10 @@ class Answer:
     ride_minutes: int | None = None  # None when the feed can't say
     walk_arrive_at: dt.datetime | None = None  # walking from now, all the way
     arrive_at: dt.datetime | None = None  # at the destination; None with no ride time
+    # Set when faster_get_off moved the get-off stop: the stop trips.plan
+    # picked for the shortest walk, and the minutes the move saves.
+    instead_of: str = ""
+    minutes_saved: int = 0
 
     @property
     def headline(self):
@@ -155,6 +175,74 @@ def answer(plan, board, walk_all_the_way, now=None):
     if ride is not None:
         result.arrive_at = bus_at + dt.timedelta(minutes=ride + plan.walk_from_stop)
     return result
+
+
+def faster_get_off(plan, route_id, destination, stops, now=None):
+    """(plan, minutes saved): the plan with the get-off stop that gets the
+    rider to `destination` soonest on the bus they will ride, or the plan
+    itself and 0.
+
+    The bus is the soonest one on `route_id` that the rider can reach in time.
+    For each stop of that route near the destination, its ride is the gap
+    between that bus's feed countdowns there and at the boarding stop (the
+    layover waits are in them), and the walk is from the stop to
+    `destination`, a (latitude, longitude). A stop counts only when the feed
+    shows the bus there; with no ride time for the planned stop either, there
+    is nothing to compare and the plan stays. A feed that goes down halfway
+    leaves the plan as it is."""
+    try:
+        at_board = [
+            a for a in downtowner.etas(plan.board_at["id"])
+            if a["route_id"] == route_id and a["bus_id"] is not None and a["minutes"] >= plan.walk_to_stop
+        ]
+        if not at_board:
+            return plan, 0
+        bus = at_board[0]  # the feed lists soonest first
+        planned_ride = _ride_minutes(bus, downtowner.etas(plan.get_off_at["id"]))
+        if planned_ride is None:
+            return plan, 0
+        planned = planned_ride + plan.walk_from_stop
+        reach = plan.walk_all_the_way * WALK_METERS_PER_MINUTE  # farther than walking all the way is pointless
+        nearby = sorted(
+            (
+                (meters_between(destination, (stop["lat"], stop["lon"])), stop)
+                for stop in stops
+                if route_id in stop["routes"] and stop["id"] not in (plan.board_at["id"], plan.get_off_at["id"])
+            ),
+            key=lambda pair: pair[0],
+        )
+        best = None  # (minutes to get there, stop, walk minutes)
+        for meters, stop in nearby[:MAX_ALTERNATIVES]:
+            if meters > reach:
+                break
+            ride = _ride_minutes(bus, downtowner.etas(stop["id"]))
+            if ride is None:
+                continue
+            walk = 0 if meters < AT_THE_STOP_METERS else walk_minutes(meters)
+            if ride + walk + MIN_GAIN_MINUTES <= planned and (best is None or ride + walk < best[0]):
+                best = (ride + walk, stop, walk)
+    except downtowner.FeedUnavailable:
+        return plan, 0
+    if best is None:
+        return plan, 0
+    return replace(plan, get_off_at=best[1], walk_from_stop=best[2]), planned - best[0]
+
+
+def with_faster_get_off(plan, board, current, destination, stops, walk_all_the_way, now=None):
+    """(plan, answer) for the trip page: `current` is the answer for `plan`;
+    when another get-off stop gets there sooner, the plan and the answer
+    rebuilt for it, with `instead_of` and `minutes_saved` set. Otherwise
+    both come back as they were."""
+    if current.kind != RIDE:
+        return plan, current
+    better, saved = faster_get_off(plan, current.route_id, destination, stops, now)
+    if better is plan:
+        return plan, current
+    moved = answer(better, board, walk_all_the_way, now)
+    if moved.kind != RIDE or moved.route_id != current.route_id or moved.bus_id != current.bus_id:
+        return plan, current  # a different bus would be a different trip: keep the one we checked
+    moved.instead_of, moved.minutes_saved = plan.get_off_at["name"], saved
+    return better, moved
 
 
 def _ride_minutes(bus, arrivals_at_the_end):

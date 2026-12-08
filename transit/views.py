@@ -105,6 +105,9 @@ def trip(request):
         walk_all_the_way = trips.walk_minutes(trips.meters_between(origin, destination))
         now = timezone.now()
         answer = trip_answer.answer(plan, board, walk_all_the_way, now)
+        # The stop with the least walking may be slow to reach (a layover on
+        # the way): get off where the ride plus the walk arrives soonest.
+        plan, answer = trip_answer.with_faster_get_off(plan, board, answer, destination, choices, walk_all_the_way, now)
         map_data = _trip_map(origin, destination, plan, answer)
     except FeedUnavailable:
         return _feed_down(request)

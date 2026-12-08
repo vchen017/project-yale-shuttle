@@ -33,6 +33,7 @@ from django.utils import timezone
 from buildings.search import search as building_search
 from history.models import RouteStatus
 from transit import downtowner, trips
+from transit.answer import faster_get_off
 from transit.next_buses import next_buses
 
 # How soon before an event the live board still answers "your bus is N
@@ -159,6 +160,16 @@ def plan_event(event, home, *, now, stops, routes_by_id, running_at=None):
         row = board.rows[0] if board and board.rows else None  # rows come soonest first
         minutes, countdown = catchable(row.ours, row.official, plan.walk_to_stop) if row else (None, None)
         if minutes is not None:
+            # The stop with the least walking may be slow to reach (the bus can
+            # wait at a stop on the way): get off where the ride plus the walk
+            # arrives soonest, for the bus this row is.
+            plan, _ = faster_get_off(plan, row.route_id, (building["lat"], building["lon"]), plan_stops, now)
+            plan_info["plan"] = plan
+            plan_info["route_names"] = [
+                plan_routes[route_id]["name"]
+                for route_id in sorted(set(plan.board_at["routes"]) & set(plan.get_off_at["routes"]))
+                if route_id in plan_routes
+            ]
             # The cushion rides on the countdown the rider saw (#155), even
             # where the history answers the far-out agreement (#154): sized
             # for that countdown, it carries the history's answer too —
