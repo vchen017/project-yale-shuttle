@@ -20,6 +20,10 @@ at the stop, and the page labels it as an estimate. An estimate also plans on
 the routes that run at the event's weekday and hour, from the recorded
 history, not on the routes running now — the 9 PM lecture checked in the
 afternoon rides the night route, not the daytime one (Vivian, #126 review).
+Those routes and their stops come from the feed's full list, with the stop
+corrections in force at the event's start (#237): the feed has no night route
+running in the afternoon, and the night Blue's unlisted stops (#54) are only
+in force at night.
 """
 
 import datetime as dt
@@ -71,6 +75,10 @@ class EventPlan:
     # None when there's no Home to walk from, or a ride exists (the ride's
     # walks live on the plan).
     walk_all: int | None = None
+    # The routes the plan rides on, by id, as network() gives them: the ones
+    # running now, or for an estimate the ones running at the event's hour
+    # (#237), which may not be running now. The trip map draws its route from here.
+    routes: dict = field(default_factory=dict)
 
     @property
     def location_unknown(self):
@@ -79,6 +87,20 @@ class EventPlan:
     @property
     def walking_is_quicker(self):
         return bool(self.plan and self.plan.walking_is_quicker)
+
+    @property
+    def unofficial(self):
+        """The bus is caught at a stop its route's official list leaves out
+        (#54): the live row says so for its route, and an estimate (#237)
+        when every route linking the two stops serves the boarding stop only
+        by a correction."""
+        if self.row is not None:
+            return self.row.unofficial
+        if not self.plan:
+            return False
+        board = self.plan.board_at
+        linking = set(board["routes"]) & set(self.plan.get_off_at["routes"])
+        return bool(linking) and linking <= set(board.get("unofficial_routes", ()))
 
 
 def routes_running_at(start, now):
@@ -108,7 +130,7 @@ def routes_running_at(start, now):
     return {route_id for route_id, count in active.items() if count * 2 >= len(polls)}
 
 
-def plan_event(event, home, *, now, stops, routes_by_id, running_at=None):
+def plan_event(event, home, *, now, stops, routes_by_id, running_at=None, network_at=None):
     """The plan for one event from one place. `stops` is served_stops() and
     `routes_by_id` the running routes by id; pass both None when the feed is
     down, and the plan still matches the building but can't say how to ride.
@@ -117,7 +139,9 @@ def plan_event(event, home, *, now, stops, routes_by_id, running_at=None):
     the event's weekday and hour; events past the live window plan on those
     instead of the routes running now, so a 9 PM event checked in the
     afternoon rides the night route. When it says None — no history — the
-    plan falls back to the routes running now."""
+    plan falls back to the routes running now. `network_at` (the view passes
+    transit.network.network_at) gives those routes' stops, with the stop
+    corrections in force at the event's start (#237); see _network_then."""
     building = match_building(event.location)
     if building is None:
         return EventPlan(event=event, building=None)
@@ -131,12 +155,7 @@ def plan_event(event, home, *, now, stops, routes_by_id, running_at=None):
     if event.start - now > LIVE_WINDOW and running_at is not None:
         running = running_at(event.start, now)
         if running is not None:
-            plan_routes = {route_id: route for route_id, route in routes_by_id.items() if route_id in running}
-            plan_stops = [
-                {**stop, "routes": [route_id for route_id in stop["routes"] if route_id in running]}
-                for stop in stops
-                if set(stop["routes"]) & running
-            ]
+            plan_stops, plan_routes = _network_then(event.start, running, stops, routes_by_id, network_at)
     plan = trips.plan((home.lat, home.lon), (building["lat"], building["lon"]), plan_stops)
     if plan is None:
         # No route running at the event's hour links the two: the walk all the
@@ -147,7 +166,7 @@ def plan_event(event, home, *, now, stops, routes_by_id, running_at=None):
         for route_id in sorted(set(plan.board_at["routes"]) & set(plan.get_off_at["routes"]))
         if route_id in plan_routes
     ]
-    plan_info = dict(event=event, building=building, plan=plan, route_names=route_names)
+    plan_info = dict(event=event, building=building, plan=plan, route_names=route_names, routes=plan_routes)
 
     if plan.walking_is_quicker:
         return EventPlan(leave_by=event.start - dt.timedelta(minutes=plan.walk_all_the_way), **plan_info)
@@ -193,6 +212,31 @@ def plan_event(event, home, *, now, stops, routes_by_id, running_at=None):
         leave_by=event.start - dt.timedelta(minutes=plan.walk_from_stop) - TYPICAL_WAIT - dt.timedelta(minutes=plan.walk_to_stop),
         estimate=True,
         **plan_info,
+    )
+
+
+def _network_then(start, running, stops, routes_by_id, network_at):
+    """(stops, routes by id) for an estimate: the routes `running` at the
+    event's `start` and the stops they serve. `network_at` reads them from
+    the feed's full route list with the stop corrections in force at `start`
+    (#237): the network the page read now has no night route in the
+    afternoon, and none of the stops a route really serves only at night.
+    Without it, or when the feed has gone down since the page read it, the
+    routes running now that also run then, as before."""
+    if network_at is not None:
+        try:
+            net = network_at(start, running)
+        except downtowner.FeedUnavailable:
+            net = None
+        if net is not None:
+            return net["stops"], {route["id"]: route for route in net["routes"]}
+    return (
+        [
+            {**stop, "routes": [route_id for route_id in stop["routes"] if route_id in running]}
+            for stop in stops
+            if set(stop["routes"]) & running
+        ],
+        {route_id: route for route_id, route in routes_by_id.items() if route_id in running},
     )
 
 

@@ -2,9 +2,9 @@
 laid out as a calendar with a map per trip, the routes the recorded history
 says run at an event's weekday and hour, and the demo seed that exists so
 graders see the page populated. The feed is mocked at calendars.views.network
-and the live board at calendars.plans.next_buses, so no test reaches the
-network; building matching runs against our own buildings list, as the real
-page does."""
+(and network_at, #237) or at transit.downtowner, and the live board at
+calendars.plans.next_buses, so no test reaches the network; building matching
+runs against our own buildings list, as the real page does."""
 
 import datetime as dt
 import json
@@ -22,6 +22,7 @@ from django.utils.dateformat import format as date_format
 from history.models import Poll, RouteStatus
 from places.models import Place
 from transit.downtowner import FeedUnavailable
+from transit.models import StopCorrection
 from transit.next_buses import Board, Row
 from transit.test_trips import SCIENCE_HILL, SERVED, UNION
 
@@ -41,6 +42,19 @@ ROUTES = {
 
 def feed():
     return {"running": True, "routes": list(ROUTES.values()), "stops": SERVED}
+
+
+def feed_at(at, route_ids):
+    """network_at's stub (#237): the stubbed feed's network, kept to the routes asked for."""
+    return {
+        "running": True,
+        "routes": [route for route in ROUTES.values() if route["id"] in route_ids],
+        "stops": [
+            {**stop, "routes": [route_id for route_id in stop["routes"] if route_id in route_ids]}
+            for stop in SERVED
+            if set(stop["routes"]) & route_ids
+        ],
+    }
 
 
 def row(ours=8):
@@ -98,6 +112,7 @@ class LeavePageTests(TestCase):
         """The page with the feed stubbed; the live board's rows optional."""
         with (
             mock.patch("calendars.views.network", return_value=feed()),
+            mock.patch("calendars.views.network_at", side_effect=feed_at),
             mock.patch("calendars.plans.next_buses", return_value=Board(running=True, rows=rows or [])) as board_mock,
         ):
             response = self.client.get(reverse("when-to-leave"))
@@ -363,6 +378,7 @@ class DemoSeedTests(TestCase):
     def go(self):
         with (
             mock.patch("calendars.views.network", return_value=feed()),
+            mock.patch("calendars.views.network_at", side_effect=feed_at),
             mock.patch("calendars.plans.next_buses", return_value=Board(running=True, rows=[])),
         ):
             return self.client.get(reverse("when-to-leave")).content.decode()
@@ -467,3 +483,71 @@ class DemoSeedTests(TestCase):
         self.assertFalse(Place.objects.filter(user=self.user, is_home=True).exists())
         self.assertEqual(Place.objects.filter(user=self.user, name="Home").count(), 1)
         self.assertEqual(Event.objects.filter(calendar__user=self.user).count(), 4)  # events still demo
+
+
+# The feed for the night tests (#237): the daytime Blue runs now and lists
+# Union Station, by Home; the night Blue isn't running yet and lists Payne
+# Whitney and Science Hill.
+DAY_BLUE = {"id": 1, "name": "Blue - Weekday Daytime", "color": "00356b", "active": True,
+            "stops": [30, 20, 10], "path": [41.297, -72.926, 41.313, -72.925, 41.316, -72.922]}
+NIGHT_BLUE = {"id": 13, "name": "Blue - Night", "color": "4472C4", "active": False,
+              "stops": [40, 10], "path": [41.313, -72.930, 41.316, -72.922, 41.297, -72.926]}
+FEED_STOPS = [{key: stop[key] for key in ("id", "name", "lat", "lon")} for stop in SERVED]
+
+
+@mock.patch("calendars.views.next_trip.next_plan", return_value=None)
+@mock.patch("transit.downtowner.stops", return_value=FEED_STOPS)
+@mock.patch("transit.downtowner.routes", return_value=[DAY_BLUE, NIGHT_BLUE])
+class CorrectionsAtTheEventsHourTests(TestCase):
+    """#237: tonight's 11 PM event, checked at 2 PM, plans on the night Blue,
+    which the feed doesn't have running yet, and on the stops it serves at
+    11 PM, corrections included. The feed is mocked at transit.downtowner, so
+    network() and network_at() run as they do on the site."""
+
+    NOW = dt.datetime(2026, 12, 8, 14, 0, tzinfo=ET)  # a Tuesday afternoon
+    START = dt.datetime(2026, 12, 8, 23, 0, tzinfo=ET)
+
+    def setUp(self):
+        user = User.objects.create_user("rider", password="not-the-real-password")
+        self.client.force_login(user)
+        Place.objects.create(user=user, name="Home", lat=41.2971, lon=-72.9261, is_home=True)  # by Union Station
+        calendar = Calendar.objects.create(user=user, ics_url="https://calendar.example.com/rider.ics")
+        Event.objects.create(
+            calendar=calendar, uid="late@yale", title="Late lab", start=self.START,
+            location="Watson Center, 60 Sachem Street",
+        )
+        for weeks in (1, 2, 3):  # the recorded polls: at 11 PM on Tuesdays only the night Blue runs
+            poll(self.START - dt.timedelta(weeks=weeks), {1: False, 13: True})
+
+    def night_stop(self, **fields):
+        # The night Blue really stops at Union Station, 10 PM to 2 AM (#54).
+        return StopCorrection.objects.create(**{
+            "kind": StopCorrection.Kind.SERVES, "stop_id": UNION["id"], "stop_name": "Union Station",
+            "route_id": 13, "starts_on": dt.date(2026, 12, 1), "from_time": dt.time(22), "to_time": dt.time(2),
+            "confirmed": True, **fields,
+        })
+
+    def page(self):
+        with (
+            mock.patch("django.utils.timezone.now", return_value=self.NOW),
+            mock.patch("calendars.plans.next_buses") as board,
+        ):
+            content = self.client.get(reverse("when-to-leave")).content.decode()
+        board.assert_not_called()  # nine hours out: an estimate, nothing live to ask
+        return content
+
+    def test_it_boards_at_the_stop_the_night_route_really_serves_then_marked_unofficial(self, *mocks):
+        self.night_stop()
+        content = self.page()
+        self.assertIn("Blue - Night", content)
+        self.assertIn(f'href="/stops/{UNION["id"]}/">Union Station</a>', content)
+        self.assertIn("not on the official route", content)
+        self.assertIn("Leave around", content)
+
+    def test_without_a_correction_in_force_then_it_boards_where_the_night_route_lists(self, *mocks):
+        self.night_stop(confirmed=False)  # nobody has ridden it to confirm: never in force
+        content = self.page()
+        self.assertIn("Blue - Night", content)
+        self.assertIn('href="/stops/40/">Payne Whitney</a>', content)
+        self.assertNotIn("not on the official route", content)
+        self.assertIn("Leave around", content)

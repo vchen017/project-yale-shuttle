@@ -290,3 +290,96 @@ class AtTheEventsHourTests(SimpleTestCase):
             plan = plan_event(event(start=soon), running_at=fails)
         self.assertFalse(plan.estimate)
         self.assertEqual(plan.leave_by, NOW + dt.timedelta(minutes=8))
+
+
+NIGHT_BLUE = {"id": 13, "name": "Blue - Night", "label": "Blue", "color": "4472C4", "path": []}
+
+
+def night(union_too=True):
+    """A network_at stub for 9 PM, when only the night Blue (13) runs: it lists
+    Payne Whitney and Science Hill, and with `union_too` a correction in force
+    then has it stop at Union Station, by Home, as well (#54). It keeps the
+    calls it gets."""
+    stops = [{**PAYNE_WHITNEY, "routes": [13]}, {**SCIENCE_HILL, "routes": [13]}]
+    if union_too:
+        stops.append({**UNION, "routes": [13], "unofficial_routes": [13]})
+
+    def network_at(at, route_ids):
+        network_at.calls.append((at, route_ids))
+        return {"running": True, "routes": [NIGHT_BLUE], "stops": stops}
+
+    network_at.calls = []
+    return network_at
+
+
+class NetworkAtTheEventsHourTests(SimpleTestCase):
+    """#237: an estimate's stops come from network_at, the network at the
+    event's start with the stop corrections in force then, not from the one
+    the page read now. In the afternoon the feed has no night route running,
+    and the night Blue's unlisted stops (#54) are only in force at night: the
+    network read now (SERVED) has no route 13 at all."""
+
+    def test_a_stop_the_night_route_really_serves_then_is_where_the_plan_boards(self):
+        network_at = night()
+        plan = plan_event(event(), running_at=lambda start, now: {13}, network_at=network_at)
+        self.assertEqual(network_at.calls, [(START, {13})])
+        self.assertEqual((plan.plan.board_at["name"], plan.plan.get_off_at["name"]), ("Union Station", "Science Hill"))
+        self.assertEqual(plan.route_names, ["Blue - Night"])
+        self.assertEqual(plan.routes, {13: NIGHT_BLUE})  # the map draws the night route from here
+        self.assertTrue(plan.estimate)
+        self.assertTrue(plan.unofficial)  # the page marks it "not on the official route"
+
+    def test_without_a_correction_then_it_boards_where_the_night_route_lists(self):
+        plan = plan_event(event(), running_at=lambda start, now: {13}, network_at=night(union_too=False))
+        self.assertEqual(plan.plan.board_at["name"], "Payne Whitney")
+        self.assertEqual(plan.route_names, ["Blue - Night"])
+        self.assertFalse(plan.unofficial)
+
+    def test_with_no_correction_in_force_then_the_plan_is_the_one_from_before(self):
+        # The Orange (2) runs both now and at the event's hour, so the network
+        # read now already had it. With nothing corrected then, the network at
+        # the event's hour gives the same plan the filter on now's network did.
+        def network_at(at, route_ids):
+            return {
+                "running": True,
+                "routes": [ROUTES[2]],
+                "stops": [{**stop, "routes": [2]} for stop in SERVED if 2 in stop["routes"]],
+            }
+
+        before = plan_event(event(), running_at=lambda start, now: {2})
+        after = plan_event(event(), running_at=lambda start, now: {2}, network_at=network_at)
+        self.assertEqual(after.plan, before.plan)
+        self.assertEqual((after.route_names, after.leave_by, after.routes), (before.route_names, before.leave_by, before.routes))
+        self.assertFalse(after.unofficial)
+
+    def test_with_the_feed_gone_since_the_page_read_it_the_routes_running_now_that_run_then(self):
+        def down(at, route_ids):
+            raise FeedUnavailable("down")
+
+        plan = plan_event(event(), running_at=lambda start, now: {2}, network_at=down)
+        self.assertEqual(plan.plan.board_at["name"], "Payne Whitney")
+        self.assertEqual(plan.routes, {2: ROUTES[2]})
+
+    def test_without_history_or_inside_the_live_window_it_is_never_asked(self):
+        def fails(at, route_ids):
+            raise AssertionError("only an estimate on the history's routes reads the network then")
+
+        plan = plan_event(event(), running_at=lambda start, now: None, network_at=fails)
+        self.assertEqual(plan.plan.board_at["name"], "Union Station")
+        soon = NOW + dt.timedelta(minutes=20)
+        with (
+            mock.patch("calendars.plans.next_buses", return_value=Board(running=True, rows=[row()])),
+            mock.patch("transit.downtowner.etas", return_value=[]),  # the live plan's faster get-off (#239)
+        ):
+            plan = plan_event(event(start=soon), running_at=lambda start, now: {13}, network_at=fails)
+        self.assertFalse(plan.estimate)
+
+    def test_a_live_row_says_whether_its_stop_is_off_the_official_route(self):
+        soon = NOW + dt.timedelta(minutes=20)
+        unlisted = Row(route_id=1, name="Blue - Weekday Daytime", label="Blue", color="00356b", official=[], ours=8,
+                       cushions={}, unofficial=True)
+        with mock.patch("transit.downtowner.etas", return_value=[]):  # the live plan's faster get-off (#239)
+            with mock.patch("calendars.plans.next_buses", return_value=Board(running=True, rows=[unlisted])):
+                self.assertTrue(plan_event(event(start=soon)).unofficial)
+            with mock.patch("calendars.plans.next_buses", return_value=Board(running=True, rows=[row()])):
+                self.assertFalse(plan_event(event(start=soon)).unofficial)

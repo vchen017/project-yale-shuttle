@@ -17,7 +17,7 @@ from notifications import ask, trips
 from places.models import Place
 from transit.answer import route_segment
 from transit.downtowner import FeedUnavailable
-from transit.network import network
+from transit.network import network, network_at
 
 from . import demo, next_trip, plans, services
 from .forms import CalendarForm
@@ -91,7 +91,10 @@ def leave(request):
         stops, routes_by_id = None, None
 
     every_plan = [
-        plans.plan_event(event, home, now=now, stops=stops, routes_by_id=routes_by_id, running_at=plans.routes_running_at)
+        plans.plan_event(
+            event, home, now=now, stops=stops, routes_by_id=routes_by_id,
+            running_at=plans.routes_running_at, network_at=network_at,
+        )
         for event in events  # soonest first
     ]
     rideable = [plan for plan in every_plan if plan.leave_by is not None]
@@ -170,7 +173,8 @@ def next_trip_card(request):
     upcoming = None
     for event in services.upcoming(request.user, now=now):  # soonest first: plan only up to the next trip
         plan = plans.plan_event(
-            event, home, now=now, stops=net["stops"], routes_by_id=routes_by_id, running_at=plans.routes_running_at
+            event, home, now=now, stops=net["stops"], routes_by_id=routes_by_id,
+            running_at=plans.routes_running_at, network_at=network_at,
         )
         if next_trip.next_plan([plan], now) is plan:
             upcoming = plan
@@ -234,10 +238,13 @@ def _days(every_plan, now):
 def _trip_map(plan, home, routes_by_id):
     """What a trip's map draws, for core/trip-map.js as on the trip page
     (#131): Home and the building, and for a ride the two stops and the
-    stretch of the route between them. Coordinates are [lat, lon]."""
+    stretch of the route between them. Coordinates are [lat, lon]. The route
+    comes from the plan's own routes: an estimate's night route isn't among
+    the ones running now (#237)."""
     data = {"origin": [home.lat, home.lon], "destination": [plan.building["lat"], plan.building["lon"]]}
     if plan.walking_is_quicker:
         return data
+    routes_by_id = plan.routes or routes_by_id
     board, get_off = plan.plan.board_at, plan.plan.get_off_at
     if plan.row:
         route = routes_by_id.get(plan.row.route_id)
