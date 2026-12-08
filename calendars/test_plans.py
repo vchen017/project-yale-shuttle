@@ -5,6 +5,7 @@ nothing here touches the network. In its own file, so it doesn't collide with
 other pull requests."""
 
 import datetime as dt
+import unittest
 from types import SimpleNamespace
 from unittest import mock
 from zoneinfo import ZoneInfo
@@ -45,6 +46,16 @@ def row(ours=8, official=(9,), cushions=None):
 
 def plan_event(event, home=HOME, now=NOW, stops=SERVED, routes=ROUTES, **more):
     return plan_one(event, home, now=now, stops=stops, routes_by_id=routes, **more)
+
+
+def setUpModule():
+    # A live plan's faster get-off (transit.answer.faster_get_off, #239) reads
+    # the feed's countdowns at the stops near the event. The feed has no bus
+    # there in these tests, so every plan keeps the stop it planned on, and no
+    # test reaches the real feed.
+    no_feed = mock.patch("transit.downtowner.etas", return_value=[])
+    no_feed.start()
+    unittest.addModuleCleanup(no_feed.stop)
 
 
 class MatchBuildingTests(SimpleTestCase):

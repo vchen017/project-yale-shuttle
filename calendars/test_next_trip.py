@@ -190,7 +190,8 @@ class NextTripTests(TestCase):
         self.lecture.start = timezone.now() - dt.timedelta(minutes=1)  # it has started
         self.lecture.save(update_fields=["start"])
         self.assertEqual(self.refreshed(), {"key": None})
-        response = self.client.get(reverse("next-trip"))
+        with mock.patch("calendars.views.network", return_value=feed()):  # the card still reads the feed
+            response = self.client.get(reverse("next-trip"))
         self.assertIn("no-cache", response["Cache-Control"])  # never a stale card from a cache
 
     def test_a_stale_bus_says_how_old_and_a_frozen_one_leaves_the_map(self):
