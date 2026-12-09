@@ -11,29 +11,76 @@ and write our report, retrospective and checklist
 
 ## What shipped
 
-*Draft as of Dec 2: sprint 4 starts Dec 3, so nothing has shipped in its
-window yet — the team fills this section through the Dec 11 submission. The
-work merged Dec 1–2, on issues the board keeps in Sprint 3, is in the Sprint
-3 report: the audit fixes
-([#216](https://github.com/vchen017/project-yale-shuttle/pull/216) to
-[#219](https://github.com/vchen017/project-yale-shuttle/pull/219)), the
-real-trip evaluation
-([#221](https://github.com/vchen017/project-yale-shuttle/pull/221)), the
-alert changes ([#224](https://github.com/vchen017/project-yale-shuttle/pull/224)),
-the big-calendar fix ([#222](https://github.com/vchen017/project-yale-shuttle/pull/222)),
-and the trailing-bus measurement
-([#225](https://github.com/vchen017/project-yale-shuttle/pull/225)).*
+- **Riders' data in their hands:** a Settings and my data page, linked from
+  Me, where riders can disconnect their calendar, which removes its address
+  and every imported event, or delete their account and everything tied to
+  it, after confirming their password
+  ([#233](https://github.com/vchen017/project-yale-shuttle/pull/233)). The two
+  grader logins can't be deleted.
+- **The stops buses really serve:** admins record the stops a route serves
+  that the feed leaves out, moved stops with a note, and closed stops, and the
+  map, the next-buses page and trip plans all use them. A stop that isn't on
+  the official route says so, with our estimate from the bus's position.
+  `suggest_stop_corrections` finds leads in the recorded history: 440 in nine
+  recorded days between Oct 26 and Dec 7. Many are only roads two routes
+  share, so riders see such a stop only once someone has ridden the bus there
+  and ticked **confirmed**
+  ([#236](https://github.com/vchen017/project-yale-shuttle/pull/236)). Plans
+  for tonight's events now use the routes and corrections in force at the
+  event's hour. Before, a 9 PM event checked in the afternoon could only plan
+  on routes running at both times: for a rider on Whitney Ave, a 29-minute
+  walk to the Purple West Campus shuttle, or no ride at all
+  ([#240](https://github.com/vchen017/project-yale-shuttle/pull/240)).
+- **Faster trips:** the trip page and the when-to-leave plans board where the
+  trip arrives soonest, not only where the walk is shortest
+  ([#242](https://github.com/vchen017/project-yale-shuttle/pull/242)), and get
+  off where the ride plus the walk arrives soonest
+  ([#239](https://github.com/vchen017/project-yale-shuttle/pull/239)), each
+  only when it saves 2 minutes or more. In 150 recorded polls with random
+  pairs of Yale buildings, a faster stop to get off at existed in 43 (29%),
+  saving a median 9 minutes by the feed's countdowns. On the live feed on the
+  night of Dec 8, Evans Hall to Sterling Memorial Library moved to board at
+  Orange / Pearl instead of the Whitney stop, 23 minutes sooner by the feed's
+  countdowns.
+- **A limit on AI questions:** each rider can send the AI 10 questions an
+  hour, so one rider can't use up our OpenRouter credits. The 11th says when
+  to ask again, and admins see each rider's use
+  ([#247](https://github.com/vchen017/project-yale-shuttle/pull/247)). It's
+  the "per-user AI usage limits" item on the course's AI list.
+- **Accuracy at the pace riders see:** every prediction riders are shown, on
+  the next-buses board and through the AI's tool, is recorded and scored each
+  night against the buses' recorded arrivals, and the accuracy dashboard shows
+  that live-pace score above the replay's
+  ([#231](https://github.com/vchen017/project-yale-shuttle/pull/231)). We also
+  measured whether the ghost buses behind our worst misses can be told apart
+  from what the app sees. They can't
+  ([#229](https://github.com/vchen017/project-yale-shuttle/issues/229)), and
+  the scripts are in the repo so anyone can rerun the measurement
+  ([#232](https://github.com/vchen017/project-yale-shuttle/pull/232)).
+- **Polish and fixes:** flash messages in their Bootstrap colors, from one
+  shared partial
+  ([#235](https://github.com/vchen017/project-yale-shuttle/pull/235)). A
+  comment in that partial showed as text on every page until the same
+  evening's fix, which adds a test that fails if the partial ever shows text
+  with no messages
+  ([#245](https://github.com/vchen017/project-yale-shuttle/pull/245)). Sixteen
+  tests that called the real shuttle feed, most since the faster-trip changes,
+  now stub it, as the course requires
+  ([#243](https://github.com/vchen017/project-yale-shuttle/pull/243),
+  [#246](https://github.com/vchen017/project-yale-shuttle/pull/246)).
+
+*Through Dec 9: add anything that merges before the deadline. Work merged
+Dec 1–2, on issues the board keeps in Sprint 3, is in the Sprint 3 report.*
 
 ## What works on staging and production
 
-As of Dec 2, production runs the same commit as staging (`7b1b17b`, promoted
+As of Dec 9, production runs the same commit as staging (`c9d6b25`, promoted
 through the promote workflow,
-[run](https://github.com/vchen017/project-yale-shuttle/actions/runs/46924532465)):
-everything in the Sprint 3 report's staging-and-production list, the audit
-fixes, the real-trip evaluation set and the big-calendar fix included. The
-A/B page and `/ecc1032/stats` answer on production, and the promote
-workflow's own checks (login, the A/B page, its stats) passed after the
-deploy. Re-check this paragraph against production before submitting.
+[run](https://github.com/vchen017/project-yale-shuttle/actions/runs/48225550625)):
+everything in the Sprint 3 report and everything above. `/ecc1032/stats`
+answers on production, and the promote workflow's own checks (login, the A/B
+page, its stats) passed after the deploy. Re-check this paragraph against
+production before submitting.
 
 ## Working with our agents
 
@@ -56,13 +103,27 @@ before promoting.
 
 ## Backlog changes
 
-Still open for this sprint's end (Dec 11): deleting a rider's calendar data
-([#9](https://github.com/vchen017/project-yale-shuttle/issues/9), Austin),
-the real stops behind moved stops
-([#54](https://github.com/vchen017/project-yale-shuttle/issues/54)), and two
-stretch AI ideas ([#161](https://github.com/vchen017/project-yale-shuttle/issues/161),
-[#165](https://github.com/vchen017/project-yale-shuttle/issues/165)). The A/B
-reset and the bot's run (#47) follow the announced window after this report is
-submitted. Five of sprint 3's seven stretch ideas shipped in sprint 3
-(#159, #160, #162 with #210, #163, #164); the last two are #161 and #165
-above.
+From the sprint's starting list, deleting a rider's data
+([#9](https://github.com/vchen017/project-yale-shuttle/issues/9)), the real
+stops ([#54](https://github.com/vchen017/project-yale-shuttle/issues/54)) and
+the AI question limit
+([#161](https://github.com/vchen017/project-yale-shuttle/issues/161)) shipped.
+Added during the sprint, and all shipped: the live-pace score
+([#230](https://github.com/vchen017/project-yale-shuttle/issues/230)), the
+ghost-bus measurement
+([#229](https://github.com/vchen017/project-yale-shuttle/issues/229)),
+corrections at the plan's hour
+([#237](https://github.com/vchen017/project-yale-shuttle/issues/237)), the two
+faster-trip rules
+([#238](https://github.com/vchen017/project-yale-shuttle/issues/238),
+[#241](https://github.com/vchen017/project-yale-shuttle/issues/241)), and the
+flash-message colors and their fix
+([#234](https://github.com/vchen017/project-yale-shuttle/issues/234),
+[#244](https://github.com/vchen017/project-yale-shuttle/issues/244)).
+
+Still open for the deadline (Dec 11): asking the AI about a trip in your own
+words ([#165](https://github.com/vchen017/project-yale-shuttle/issues/165),
+Austin), a stretch idea. The A/B reset and the bot's run (#47) follow the
+announced window after this report is submitted. Six of sprint 3's seven
+stretch ideas have shipped: five in sprint 3 (#159, #160, #162 with #210,
+#163, #164) and #161 in this one. The last is #165.
