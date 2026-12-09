@@ -214,6 +214,61 @@ recorded and safe to repeat ([#40](https://github.com/vchen017/project-yale-shut
   clock" under what started it marks an on-time run. Also the Actions tab's
   "scheduled jobs" and "job clock" runs, and `python manage.py run_job --list`.
 
+### 4. Per-user AI usage limits (AI)
+
+Each rider can send the AI trip agent 10 questions an hour from the
+when-to-leave page, so one rider can't use up our OpenRouter credits
+([#161](https://github.com/vchen017/project-yale-shuttle/issues/161)).
+
+- **The limit:** every question that goes to the AI is saved with its rider and
+  time. Once a rider has sent 10 in the last 60 minutes, the 11th isn't sent,
+  and the page says "You've asked the AI 10 times in the last hour: ask again
+  at 10:26 PM", with Try again. The hour rolls: each question stops counting an
+  hour after it was asked. The time shown is when the oldest of the ten does,
+  rounded up to the next minute, so asking at that time always works.
+- **What counts:** only questions that reach the model.
+  - A saved answer shown again (the same event, asked about within 5 minutes)
+    doesn't count, and a rider over the limit still sees it.
+  - A question with nothing to ask about is given back: no Home saved, no bus
+    to catch, the live feed down, or an event that has started or is too far
+    off.
+  - Trip notifications and the hourly `check_ai` job are the site's own calls,
+    so they don't count against any rider.
+- **Handling failure:**
+  - The counts are in the database, not in memory, so a deploy, a restart or
+    Render's sleep doesn't reset them.
+  - Each rider's questions are checked one at a time (PostgreSQL locks their
+    user row), so two sent at once, from a double tap or two tabs, can't both
+    slip under the limit.
+  - A question the model failed on (a timeout, an error, or an answer that made
+    no sense) still counts, since it may have cost credits.
+  - With no OpenRouter key set, the page says the site isn't set up to reach
+    the AI, and nothing counts.
+- **Admins:** `/admin/` → AI questions lists every question with its rider and
+  time, filtered by rider ("By user") or date. Questions can't be added or
+  edited there, and riders can't open it.
+- **Tests:** 14 in `notifications/test_ask_limit.py`, with the model and the
+  feed mocked: the 10th question goes to the AI and the 11th doesn't; the limit
+  lifts as questions turn an hour old; the time shown is never too early; each
+  rider has a limit of their own; saved answers, given-back questions, failed
+  questions and a missing key count as described above; the page shows the
+  message with and without JavaScript; and only admins see the admin page.
+- **Against real data** (Dec 8, 2026, 10:15 PM, with the live feed, the demo
+  rider, and nine questions saved 10 to 50 minutes earlier; the model was
+  stubbed, so nothing went to OpenRouter): the 10th question was answered from
+  the live night Blue in 0.4 seconds, the 11th was refused in under 0.1 seconds
+  with "ask again at 10:26 PM", and the admin page listed all 10. How it was run
+  is in [#247](https://github.com/vchen017/project-yale-shuttle/pull/247).
+- **Main files:** `notifications/ask.py` (`start` and `ask_again_at`),
+  `notifications/models.py` (`AgentAsk`), `notifications/admin.py`, and
+  `notifications/migrations/0006_agent_asks.py`.
+- **Pull request:** [#247](https://github.com/vchen017/project-yale-shuttle/pull/247)
+  (the limit and its admin page, for [#161](https://github.com/vchen017/project-yale-shuttle/issues/161)).
+- **See it working:** `/admin/` → AI questions on
+  [staging](https://yale-shuttle-staging.onrender.com/admin/) or
+  [production](https://yale-shuttle.onrender.com/admin/), and When to leave
+  once a rider has asked 10 times in an hour.
+
 ## Testing strategy
 
 - Django `TestCase` tests for each app, run with `python manage.py test`. CI runs
