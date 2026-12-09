@@ -269,6 +269,28 @@ class AgentAnswer(models.Model):
         return "On time", "ok"
 
 
+class AgentAsk(models.Model):
+    """One question a rider sent the AI from the when-to-leave page: what the
+    hourly limit counts, so one rider can't use up our OpenRouter credits, and
+    what admins see of each rider's use (#161). Only questions that reach the
+    AI count: not a saved answer shown again, and not one with nothing to ask
+    about. Saved rather than kept in memory, which a restart wipes."""
+
+    LIMIT = 10  # questions a rider can send the AI in any WINDOW
+    WINDOW = dt.timedelta(hours=1)
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agent_asks")
+    asked_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-asked_at"]
+        indexes = [models.Index(fields=["user", "asked_at"], name="notifications_ask_user_time")]
+        verbose_name, verbose_name_plural = "AI question", "AI questions"
+
+    def __str__(self):
+        return f"{self.user} at {self.asked_at:%Y-%m-%d %H:%M} UTC"
+
+
 @dataclasses.dataclass
 class Check:
     """One thing the AI checked before it answered, as the when-to-leave page

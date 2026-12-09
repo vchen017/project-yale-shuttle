@@ -16,6 +16,10 @@ AgentAnswer and starts the agent in a thread of its own once that commits, as
 trips.first_check_soon does. The page polls for the answer. Asking again
 within AgentAnswer.REUSE shows the saved answer instead of calling the LLM
 again.
+
+Each rider can send the AI AgentAsk.LIMIT questions an hour (#161), so one
+rider can't use up our OpenRouter credits. Past that, the answer says when
+they can ask again, without asking the AI.
 """
 
 import datetime as dt
@@ -23,6 +27,7 @@ import functools
 import logging
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import connections, transaction
 from django.utils import dateformat, timezone
 
@@ -36,7 +41,7 @@ from transit.downtowner import FeedUnavailable
 from transit.network import network
 
 from . import trips
-from .models import AgentAnswer
+from .models import AgentAnswer, AgentAsk
 
 logger = logging.getLogger(__name__)
 
@@ -121,13 +126,41 @@ def answers_for(user, events):
     }
 
 
+def ask_again_at(user, now):
+    """When the rider can next send the AI a question, or None while they're
+    under the hourly limit (#161): the moment enough of their questions in the
+    last WINDOW stop counting, to the next whole minute, so the time the page
+    shows hasn't passed by then."""
+    times = list(
+        AgentAsk.objects.filter(user=user, asked_at__gt=now - AgentAsk.WINDOW)
+        .order_by("asked_at")
+        .values_list("asked_at", flat=True)
+    )
+    if len(times) < AgentAsk.LIMIT:
+        return None
+    again = times[len(times) - AgentAsk.LIMIT] + AgentAsk.WINDOW
+    if again.second or again.microsecond:
+        again = again.replace(second=0, microsecond=0) + dt.timedelta(minutes=1)
+    return again
+
+
+def over_the_limit(again):
+    """Why the AI wasn't asked, in words for the rider: when they can ask again."""
+    when = dateformat.format(timezone.localtime(again), "g:i A")
+    return f"you've asked the AI {AgentAsk.LIMIT} times in the last hour: ask again at {when}"
+
+
 def start(user, event, now=None):
     """Ask the agent about one of the rider's events, or keep the answer it
     already has: one still on its way, or one given within REUSE. Returns the
     AgentAnswer, which the agent fills in from a thread of its own once this
-    request's changes commit."""
+    request's changes commit. A question that goes to the AI counts toward the
+    rider's hourly limit; over it, the answer says when to ask again (#161)."""
     now = now or timezone.now()
     with transaction.atomic():
+        # One rider's questions one at a time, so two at once can't both slip
+        # under the limit. SQLite ignores this; PostgreSQL holds the row.
+        get_user_model().objects.select_for_update().filter(pk=user.pk).first()
         answer, created = AgentAnswer.objects.select_for_update().get_or_create(
             calendar_id=event.calendar_id, event_uid=event.uid, event_start=event.start,
             defaults={"user": user, "asked_at": now},
@@ -139,6 +172,10 @@ def start(user, event, now=None):
         if not settings.OPENROUTER_API_KEY:
             # Say so at once, rather than start a thread that can only fail.
             answer.status, answer.answered_at, answer.reason = AgentAnswer.FAILED, now, NOT_SET_UP
+        elif (again := ask_again_at(user, now)) is not None:
+            answer.status, answer.answered_at, answer.reason = AgentAnswer.FAILED, now, over_the_limit(again)
+        else:
+            AgentAsk.objects.create(user=user, asked_at=now)
         answer.save()
     if answer.status == AgentAnswer.ASKING:
         transaction.on_commit(lambda: trips._in_background(_answer_and_close, answer.pk))
@@ -163,6 +200,9 @@ def answer(pk, now=None, decide=None):
     try:
         decision, request, seen = _ask(record, now, decide)
     except Unanswerable as why:
+        # Nothing went to the AI, so the question doesn't count toward the
+        # rider's hourly limit (#161): start counted it at the moment it was asked.
+        AgentAsk.objects.filter(user_id=record.user_id, asked_at=record.asked_at).delete()
         return _failed(record, now, str(why))
     except openrouter.OpenRouterError as error:
         logger.warning("The agent couldn't answer about %s: %s", record, error)
