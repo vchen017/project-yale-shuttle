@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 
 from . import push
-from .models import AgentAnswer, PushSubscription, TripNotification
+from .models import AgentAnswer, AgentAsk, PushSubscription, TripNotification
 
 
 @admin.register(PushSubscription)
@@ -66,6 +66,25 @@ class AgentAnswerAdmin(admin.ModelAdmin):
     list_filter = ("status", "notify")
     list_select_related = ("user",)
     search_fields = ("user__username", "event_uid", "message")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(AgentAsk)
+class AgentAskAdmin(admin.ModelAdmin):
+    """Each question riders sent the AI from the when-to-leave page: what the
+    hourly limit counts (#161). Pick a rider under "By user" to see their use.
+    Read-only: riders ask from the page."""
+
+    list_display = ("asked_at", "user")
+    list_filter = (("user", admin.RelatedOnlyFieldListFilter), ("asked_at", admin.DateFieldListFilter))
+    list_select_related = ("user",)
+    search_fields = ("user__username",)
+    date_hierarchy = "asked_at"
 
     def has_add_permission(self, request):
         return False
