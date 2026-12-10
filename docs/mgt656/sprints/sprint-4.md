@@ -69,18 +69,18 @@ and write our report, retrospective and checklist
   ([#243](https://github.com/vchen017/project-yale-shuttle/pull/243),
   [#246](https://github.com/vchen017/project-yale-shuttle/pull/246)).
 
-*Through Dec 9: add anything that merges before the deadline. Work merged
-Dec 1–2, on issues the board keeps in Sprint 3, is in the Sprint 3 report.*
+*Work merged Dec 1–2, on issues the board keeps in Sprint 3, is in the
+Sprint 3 report.*
 
 ## What works on staging and production
 
-As of Dec 9, production runs the same commit as staging (`c9d6b25`, promoted
-through the promote workflow,
-[run](https://github.com/vchen017/project-yale-shuttle/actions/runs/48225550625)):
-everything in the Sprint 3 report and everything above. `/ecc1032/stats`
-answers on production, and the promote workflow's own checks (login, the A/B
-page, its stats) passed after the deploy. Re-check this paragraph against
-production before submitting.
+As of Dec 10, production runs the same code as staging: `0a0c1f2`, promoted
+through the promote workflow on Dec 9
+([run](https://github.com/vchen017/project-yale-shuttle/actions/runs/48341937676)),
+with everything in the Sprint 3 report and everything above. Later commits on
+`main` only change these docs. `/ecc1032/stats` answers on production, and the
+promote workflow's own checks (login, the A/B page, its stats) passed after the
+deploy.
 
 ## Working with our agents
 
