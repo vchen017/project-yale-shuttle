@@ -4,6 +4,7 @@ follow it without logging in, and stop it any time."""
 import datetime as dt
 import time
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseBadRequest
@@ -170,6 +171,8 @@ def _private(response):
 def _back(request):
     """Where the rider came from, when that's this site; else the stops map."""
     referer = request.META.get("HTTP_REFERER", "")
-    if url_has_allowed_host_and_scheme(referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+    # The Host header is rider-controlled, so trust only the hosts we configured,
+    # not whatever this request's Host says.
+    if url_has_allowed_host_and_scheme(referer, allowed_hosts=set(settings.ALLOWED_HOSTS), require_https=request.is_secure()):
         return referer
     return "stops"
