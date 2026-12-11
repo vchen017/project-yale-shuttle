@@ -121,6 +121,17 @@ class StepFreeFilterTests(TestCase):
         self.assertFalse(FilterChoice.objects.get(user=self.rider).step_free_only)
         self.assertEqual(set(self.rows(self.get())), {1, 2})
 
+    def test_an_off_site_next_sends_the_rider_to_the_stops_page(self, urlopen, predict):
+        urlopen.side_effect = feed(etas=ETAS)
+        AccessibleRoute.objects.create(route_id=1, route_name="Blue - Weekday Daytime")
+
+        response = self.turn(True, "https://evil.example/stops/10/")
+
+        self.assertRedirects(response, reverse("stops"), fetch_redirect_response=False)
+        # An absolute address on our own host is fine.
+        response = self.turn(False, "http://testserver/stops/10/")
+        self.assertEqual(response["Location"], "http://testserver/stops/10/")
+
     def test_without_an_account_it_lasts_the_browser_session(self, urlopen, predict):
         urlopen.side_effect = feed(etas=ETAS)
         AccessibleRoute.objects.create(route_id=2, route_name="Orange")
