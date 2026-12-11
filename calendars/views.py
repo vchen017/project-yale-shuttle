@@ -121,6 +121,12 @@ def leave(request):
         if upcoming:
             card = next_trip.read(upcoming, now)
             next_trip.remember(request.session, card, home, now)
+    # The rider can ask the AI about the card's trip in their own words (#165),
+    # as the agent is asked: a bus to catch, from two hours before the event.
+    if card is not None and not card.following and ask.has_a_bus(card.plan):
+        card.ask_from = ask.ask_from(card.plan.event, now)
+        card.ask = card.ask_from is None
+        card.question = ask.latest_question(request.user, card.plan.event) if card.ask else None
     # The event the card shows keeps its title and the agent in the calendar,
     # but not its time to leave, steps and map: the card has them live (#173).
     for plan in every_plan:

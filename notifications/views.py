@@ -19,7 +19,7 @@ from calendars.models import Calendar, Event
 from places.models import Place
 
 from . import ask, push
-from .models import AgentAnswer, PushSubscription
+from .models import AgentAnswer, PushSubscription, TripQuestion
 
 BAD_SUBSCRIPTION = {"error": "That isn't a push subscription."}
 
@@ -147,11 +147,7 @@ def ask_agent(request):
     reloaded."""
     event = _posted_event(request)
     if event is None:
-        gone = "That event isn't on your calendar anymore."
-        if _wants_json(request):
-            return JsonResponse({"error": gone}, status=404)
-        messages.warning(request, gone)
-        return redirect("when-to-leave")
+        return _event_gone(request)
     answer = ask.start(request.user, event)
     if _wants_json(request):
         return JsonResponse(_answer_json(request, answer))
@@ -164,6 +160,49 @@ def agent_answer(request, pk):
     """The agent's answer so far, which the when-to-leave page polls for (#148)."""
     answer = get_object_or_404(AgentAnswer, pk=pk, user=request.user)
     return JsonResponse(_answer_json(request, answer))
+
+
+@login_required
+@require_POST
+def ask_question(request):
+    """Send the AI the rider's own question about their next trip (#165),
+    from the next trip card. As with ask_agent, the answer comes from a thread
+    of its own: core/agent.js polls question_answer for it, and without
+    JavaScript the page shows it once reloaded."""
+    event = _posted_event(request)
+    if event is None:
+        return _event_gone(request)
+    question = " ".join(request.POST.get("question", "").split())
+    if not question or len(question) > TripQuestion.MAX_LENGTH:
+        problem = (
+            f"Keep your question to {TripQuestion.MAX_LENGTH} characters." if question
+            else "Type a question for the AI."
+        )
+        if _wants_json(request):
+            return JsonResponse({"error": problem}, status=400)
+        messages.warning(request, problem)
+        return redirect(f"{reverse('when-to-leave')}#next-trip")
+    record = ask.ask_question(request.user, event, question)
+    if _wants_json(request):
+        return JsonResponse(_question_json(request, record))
+    return redirect(f"{reverse('when-to-leave')}#next-trip")
+
+
+@login_required
+@require_safe
+def question_answer(request, pk):
+    """The AI's answer to the rider's question so far, which the next trip
+    card polls for (#165)."""
+    record = get_object_or_404(TripQuestion, pk=pk, user=request.user)
+    return JsonResponse(_question_json(request, record))
+
+
+def _event_gone(request):
+    gone = "That event isn't on your calendar anymore."
+    if _wants_json(request):
+        return JsonResponse({"error": gone}, status=404)
+    messages.warning(request, gone)
+    return redirect("when-to-leave")
 
 
 def _posted_event(request):
@@ -198,6 +237,15 @@ def _answer_json(request, answer):
     context = {"event": event, "answer": answer, "alerts_on": alerts_on, "expanded": True}
     html = render_to_string("notifications/_agent.html", context, request=request)
     state = AgentAnswer.ASKING if answer.is_asking else AgentAnswer.FAILED if answer.is_failed else answer.status
+    return {"status": state, "html": html}
+
+
+def _question_json(request, record):
+    """A rider's question and the AI's answer as core/agent.js swaps them in
+    on the next trip card (#165), rendered and escaped here like _answer_json."""
+    event = {"calendar_id": record.calendar_id, "uid": record.event_uid, "start": record.event_start}
+    html = render_to_string("notifications/_question.html", {"event": event, "question": record}, request=request)
+    state = TripQuestion.ASKING if record.is_asking else TripQuestion.FAILED if record.is_failed else record.status
     return {"status": state, "html": html}
 
 

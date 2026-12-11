@@ -309,7 +309,7 @@ class AskPageTests(Rider, TestCase):
         )
         page = self.page()
         self.assertIn("Pick-up basketball", page)
-        self.assertEqual(page.count("data-agent-ask"), 1)  # the lecture's button, not the game's
+        self.assertEqual(page.count(f'action="{reverse("agent-ask")}"'), 1)  # the lecture's button, not the game's
 
     def test_a_trip_more_than_two_hours_out_says_when_it_can_be_asked(self, *mocks):
         Event.objects.create(
@@ -318,7 +318,7 @@ class AskPageTests(Rider, TestCase):
         )
         page = self.page()
         self.assertIn("Ask the AI trip agent from 10:45 AM", page)
-        self.assertEqual(page.count("data-agent-ask"), 1)  # the lecture's button, 40 minutes out
+        self.assertEqual(page.count(f'action="{reverse("agent-ask")}"'), 1)  # the lecture's button, 40 minutes out
 
     def test_a_failed_answer_says_why_and_offers_another_try(self, *mocks):
         reason = "the AI service didn't answer"

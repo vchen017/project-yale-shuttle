@@ -20,6 +20,12 @@ again.
 Each rider can send the AI AgentAsk.LIMIT questions an hour (#161), so one
 rider can't use up our OpenRouter credits. Past that, the answer says when
 they can ask again, without asking the AI.
+
+A rider can also ask the agent about their next trip in their own words, on
+the next trip card (#165): ask_question saves a TripQuestion, and the agent
+answers it the same way, about the same trip planned the same way, with the
+same tools, counted toward the same limit. Its answer is checked against the
+live times before the card shows it (assistant/question.py).
 """
 
 import datetime as dt
@@ -34,6 +40,8 @@ from django.utils import dateformat, timezone
 from assistant import openrouter
 from assistant.agent import decide_with_tools
 from assistant.decide import InvalidAnswer
+from assistant.question import WrongTime
+from assistant.question import answer_question as answer_own_question
 from assistant.tools import DataSource
 from calendars.models import Event
 from places.models import Place
@@ -41,7 +49,7 @@ from transit.downtowner import FeedUnavailable
 from transit.network import network
 
 from . import trips
-from .models import AgentAnswer, AgentAsk
+from .models import AgentAnswer, AgentAsk, TripQuestion
 
 logger = logging.getLogger(__name__)
 
@@ -169,17 +177,57 @@ def start(user, event, now=None):
             return answer
         answer.status, answer.asked_at, answer.answered_at = AgentAnswer.ASKING, now, None
         answer.notify, answer.notify_at, answer.message, answer.looked_up, answer.reason = None, None, "", {}, ""
-        if not settings.OPENROUTER_API_KEY:
-            # Say so at once, rather than start a thread that can only fail.
-            answer.status, answer.answered_at, answer.reason = AgentAnswer.FAILED, now, NOT_SET_UP
-        elif (again := ask_again_at(user, now)) is not None:
-            answer.status, answer.answered_at, answer.reason = AgentAnswer.FAILED, now, over_the_limit(again)
-        else:
-            AgentAsk.objects.create(user=user, asked_at=now)
+        _count_or_refuse(answer, user, now)
         answer.save()
     if answer.status == AgentAnswer.ASKING:
         transaction.on_commit(lambda: trips._in_background(_answer_and_close, answer.pk))
     return answer
+
+
+def ask_question(user, event, question, now=None):
+    """Send the AI the rider's own question about one of their events (#165),
+    from the next trip card. Returns the TripQuestion, which the agent answers
+    from a thread of its own once this request's changes commit. It counts
+    toward the rider's hourly limit as start's questions do, and past it says
+    when they can ask again, without asking the AI. A question about the same
+    trip that's still on its way is returned instead, so a double tap doesn't
+    ask twice."""
+    now = now or timezone.now()
+    trip = {"calendar_id": event.calendar_id, "event_uid": event.uid, "event_start": event.start}
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().filter(pk=user.pk).first()  # one at a time, as in start
+        on_its_way = TripQuestion.objects.filter(
+            user=user, status=TripQuestion.ASKING, asked_at__gt=now - TripQuestion.GIVE_UP, **trip
+        ).first()
+        if on_its_way is not None:
+            return on_its_way
+        record = TripQuestion(user=user, question=question[: TripQuestion.MAX_LENGTH], asked_at=now, **trip)
+        _count_or_refuse(record, user, now)
+        record.save()
+    if record.status == TripQuestion.ASKING:
+        transaction.on_commit(lambda: trips._in_background(_answer_question_and_close, record.pk))
+    return record
+
+
+def latest_question(user, event):
+    """The rider's latest question about this event (#165), which the next
+    trip card shows, or None."""
+    return TripQuestion.objects.filter(
+        user=user, calendar_id=event.calendar_id, event_uid=event.uid, event_start=event.start
+    ).first()
+
+
+def _count_or_refuse(record, user, now):
+    """Count a question that's about to go to the AI toward the rider's hourly
+    limit (#161), or mark the record failed instead: with no OpenRouter key,
+    saying so at once rather than start a thread that can only fail, and past
+    the limit, saying when they can ask again."""
+    if not settings.OPENROUTER_API_KEY:
+        record.status, record.answered_at, record.reason = record.FAILED, now, NOT_SET_UP
+    elif (again := ask_again_at(user, now)) is not None:
+        record.status, record.answered_at, record.reason = record.FAILED, now, over_the_limit(again)
+    else:
+        AgentAsk.objects.create(user=user, asked_at=now)
 
 
 def _answer_and_close(pk):
@@ -187,6 +235,13 @@ def _answer_and_close(pk):
         answer(pk)
     finally:
         connections.close_all()  # the connection this thread opened
+
+
+def _answer_question_and_close(pk):
+    try:
+        answer_question(pk)
+    finally:
+        connections.close_all()
 
 
 def answer(pk, now=None, decide=None):
@@ -197,32 +252,65 @@ def answer(pk, now=None, decide=None):
     record = AgentAnswer.objects.filter(pk=pk).first()
     if record is None:
         return None  # the rider disconnected their calendar while the agent thought
+
+    def ask():
+        request, data = _trip_for(record, now)
+        decision = decide(request, data, now=now)
+        return {
+            "notify": decision.notify, "notify_at": decision.notify_at, "message": decision.message[:200],
+            "looked_up": _looked_up(request, data.seen, now),
+        }
+
+    return _settle(record, now, ask)
+
+
+def answer_question(pk, now=None, ask_ai=None):
+    """Put a rider's saved question (#165) to the agent and save its answer,
+    checked against the live times, or why it couldn't answer. Never raises,
+    like answer. `ask_ai` stands in for the agent in tests."""
+    now = now or timezone.now()
+    ask_ai = ask_ai or answer_own_question
+    record = TripQuestion.objects.filter(pk=pk).first()
+    if record is None:
+        return None  # the rider disconnected their calendar while the agent thought
+
+    def ask():
+        request, data = _trip_for(record, now)
+        text = ask_ai(request, record.question, data, now=now)
+        return {"answer": text[:400], "looked_up": _looked_up(request, data.seen, now)}
+
+    return _settle(record, now, ask)
+
+
+def _settle(record, now, ask):
+    """Run ask(), which puts the record's question to the agent and returns
+    its answer as the record's fields, and save them, or why it couldn't
+    answer. Never raises: a failure here only ever shows on the page."""
     try:
-        decision, request, seen = _ask(record, now, decide)
+        fields = ask()
     except Unanswerable as why:
         # Nothing went to the AI, so the question doesn't count toward the
-        # rider's hourly limit (#161): start counted it at the moment it was asked.
+        # rider's hourly limit (#161): it was counted at the moment it was asked.
         AgentAsk.objects.filter(user_id=record.user_id, asked_at=record.asked_at).delete()
         return _failed(record, now, str(why))
     except openrouter.OpenRouterError as error:
         logger.warning("The agent couldn't answer about %s: %s", record, error)
         return _failed(record, now, "the AI service didn't answer")
+    except WrongTime:
+        return _failed(record, now, "its answer named a time the live bus times don't")  # the agent logged it
     except InvalidAnswer:
         return _failed(record, now, "its answer didn't make sense")  # the agent logged it
     except Exception:
         logger.exception("Asking the agent about %s failed", record)
         return _failed(record, now, "something went wrong")
-    return _finish(
-        record, status=AgentAnswer.ANSWERED, answered_at=now,  # the moment the agent was told it is
-        notify=decision.notify, notify_at=decision.notify_at, message=decision.message[:200],
-        looked_up=_looked_up(request, seen, now),
-    )
+    # answered_at is the moment the agent was told it is
+    return _finish(record, status=record.ANSWERED, answered_at=now, **fields)
 
 
-def _ask(record, now, decide):
-    """The agent's Decision about the record's event, the question it was
-    asked, and what it looked up. Raises Unanswerable when there's nothing to
-    ask it about."""
+def _trip_for(record, now):
+    """The trip the agent is asked about for the record's event, as a
+    tools.TripRequest, and the data its tools read, which notes what they
+    looked up. Raises Unanswerable when there's nothing to ask it about."""
     event = (
         Event.objects.filter(calendar_id=record.calendar_id, uid=record.event_uid, start=record.event_start)
         .select_related("calendar")
@@ -252,7 +340,7 @@ def _ask(record, now, decide):
     if request is None:
         raise Unanswerable("there's no bus time to go by: the feed lists no bus and we have no prediction")
     data.seen.clear()  # picking the route read the times too; keep only what the agent looks up
-    return decide(request, data, now=now), request, data.seen
+    return request, data
 
 
 def _looked_up(request, seen, now):
@@ -272,14 +360,14 @@ def _looked_up(request, seen, now):
 
 
 def _failed(record, now, reason):
-    return _finish(record, status=AgentAnswer.FAILED, answered_at=now, reason=reason[:200])
+    return _finish(record, status=record.FAILED, answered_at=now, reason=reason[:200])
 
 
 def _finish(record, **fields):
-    """Save the agent's answer onto the question it answers, if it's still the
-    question: a rider who asked again since (after GIVE_UP) has a newer one,
-    and a disconnected calendar has none."""
-    AgentAnswer.objects.filter(pk=record.pk, asked_at=record.asked_at).update(**fields)
+    """Save the agent's answer onto the question it answers (an AgentAnswer
+    or a TripQuestion), if it's still the question: a rider who asked again
+    since (after GIVE_UP) has a newer one, and a disconnected calendar has none."""
+    type(record).objects.filter(pk=record.pk, asked_at=record.asked_at).update(**fields)
     for name, value in fields.items():
         setattr(record, name, value)
     return record

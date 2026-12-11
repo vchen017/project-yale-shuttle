@@ -10,6 +10,8 @@ urlpatterns = [
     path("notifications/<int:pk>/remove", views.remove_device, name="push-remove"),
     path("notifications/ask", views.ask_agent, name="agent-ask"),
     path("notifications/ask/<int:pk>", views.agent_answer, name="agent-answer"),
+    path("notifications/question", views.ask_question, name="ask-question"),
+    path("notifications/question/<int:pk>", views.question_answer, name="question-answer"),
     # At the root, so the service worker's scope covers the whole site.
     path("sw.js", views.service_worker, name="service-worker"),
     path("manifest.webmanifest", views.manifest, name="manifest"),

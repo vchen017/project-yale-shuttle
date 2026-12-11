@@ -1,0 +1,38 @@
+{# A rider's own question to the AI about their next trip (#165), on the next trip card: their question and the #}
+{# AI's answer, checked against the live times, then the box to ask another, drawn by app.css ("A rider's own #}
+{# question"). notifications.views renders it too, for core/agent.js to swap in, as it does the trip agent's answer. #}
+<div class="trip-ask" data-agent{% if question.is_asking %} data-agent-poll="{% url 'question-answer' question.pk %}"{% endif %} aria-live="polite">
+  {% if question %}
+    <div class="trip-ask-thread">
+      <p class="trip-ask-bubble is-rider">{{ question.question }}</p>
+      <div class="trip-ask-bubble is-ai{% if question.is_failed %} is-failed{% endif %}">
+        <span class="agent-ai"><i class="bi bi-stars" aria-hidden="true"></i>AI</span>
+        {% if question.is_asking %}
+          <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Checking live bus times…
+          <noscript><span class="d-block small mt-1">Reload the page in a minute to see its answer.</span></noscript>
+        {% elif question.is_failed %}
+          <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>Couldn't answer: {{ question.failure }}.
+        {% else %}
+          {{ question.answer }}
+        {% endif %}
+      </div>
+      {% if question.checks and not question.is_asking and not question.is_failed %}
+        <div class="trip-ask-checked">{% include "notifications/_agent_checks.html" with checks=question.checks %}</div>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% if not question.is_asking %}
+    <form method="post" action="{% url 'ask-question' %}" class="trip-ask-form" data-agent-ask>
+      {% csrf_token %}
+      <input type="hidden" name="calendar" value="{{ event.calendar_id }}">
+      <input type="hidden" name="uid" value="{{ event.uid }}">
+      <input type="hidden" name="start" value="{{ event.start|date:'c' }}">
+      <div class="input-group">
+        <label class="input-group-text trip-ask-label" for="trip-ask-question"><span class="agent-ai"><i class="bi bi-stars" aria-hidden="true"></i>AI</span><span class="visually-hidden">Ask the AI about this trip</span></label>
+        <input id="trip-ask-question" class="form-control" type="text" name="question" maxlength="200" required
+               autocomplete="off" enterkeyhint="send" placeholder="Will I make it if I leave now?">
+        <button class="btn btn-agent" type="submit"><i class="bi bi-send-fill" aria-hidden="true"></i><span class="visually-hidden">Ask</span></button>
+      </div>
+    </form>
+  {% endif %}
+</div>

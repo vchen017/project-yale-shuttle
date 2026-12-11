@@ -79,43 +79,52 @@ def decide_with_tools(trip, data=None, *, now=None, strict=False, report_invalid
     rather than shown a "no" it never gave.
     """
     toolbox = ToolBox(trip, data or LiveData(), now or timezone.now())
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": "Decide whether and when to notify the rider about this trip."},
-    ]
-    deadline = monotonic() + TOTAL_SECONDS
-    reply = None  # the model's latest text, for the log when it doesn't fit
-    must_answer = False  # set once we've asked for the JSON answer in so many words
+    replies = []  # the model's texts, the latest for the log when it doesn't fit
     try:
-        for turn in range(MAX_ROUNDS):
-            if monotonic() > deadline:
-                raise openrouter.OpenRouterError("the agent ran out of time")
-            no_tools = must_answer or turn == MAX_ROUNDS - 1  # then the model has to answer
-            message = openrouter.chat_message(list(messages), tools=None if no_tools else TOOLS)
-            calls = message.get("tool_calls")
-            reply = message.get("content")
-            if not calls:
-                if no_tools or _is_json(reply):
-                    return _decision(reply, trip, toolbox)
-                # Models often answer in prose or a code fence once they've used tools. Ask once more,
-                # with tools off, which also turns on OpenRouter's JSON mode.
-                messages.append({"role": "assistant", "content": reply or ""})
-                messages.append({"role": "user", "content": "Now give your final answer: only the JSON object."})
-                must_answer = True
-                continue
-            messages.append({"role": "assistant", "content": reply or "", "tool_calls": calls})
-            messages.extend(_run_tools(calls, toolbox))
-        raise InvalidAnswer("it never gave an answer")  # unreachable: the last turn has no tools
+        reply = converse(SYSTEM_PROMPT, "Decide whether and when to notify the rider about this trip.", toolbox, replies)
+        return _decision(reply, trip, toolbox)
     except openrouter.OpenRouterError as error:
         if strict:
             raise
         logger.warning("Not notifying: %s", error)
         return DONT_NOTIFY
     except InvalidAnswer as error:
-        logger.warning("Not notifying: the agent's answer didn't fit (%s): %.200r", error, reply)
+        logger.warning("Not notifying: the agent's answer didn't fit (%s): %.200r", error, replies[-1] if replies else None)
         if report_invalid:
             raise
         return DONT_NOTIFY
+
+
+def converse(system, ask, toolbox, replies=None):
+    """Talk the model through one question about the toolbox's trip, running the tools it calls, and
+    return the text of its final answer. The last turn has no tools, so it has to answer. Each text the
+    model gives is added to `replies`, for the log. Raises openrouter.OpenRouterError when the model
+    can't be reached or the whole talk passes TOTAL_SECONDS, and InvalidAnswer when its tool calls
+    aren't shaped like tool calls. Used by decide_with_tools and by a rider's own question (#165)."""
+    replies = [] if replies is None else replies
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": ask}]
+    deadline = monotonic() + TOTAL_SECONDS
+    must_answer = False  # set once we've asked for the JSON answer in so many words
+    for turn in range(MAX_ROUNDS):
+        if monotonic() > deadline:
+            raise openrouter.OpenRouterError("the agent ran out of time")
+        no_tools = must_answer or turn == MAX_ROUNDS - 1  # then the model has to answer
+        message = openrouter.chat_message(list(messages), tools=None if no_tools else TOOLS)
+        calls = message.get("tool_calls")
+        reply = message.get("content")
+        replies.append(reply)
+        if not calls:
+            if no_tools or _is_json(reply):
+                return reply
+            # Models often answer in prose or a code fence once they've used tools. Ask once more,
+            # with tools off, which also turns on OpenRouter's JSON mode.
+            messages.append({"role": "assistant", "content": reply or ""})
+            messages.append({"role": "user", "content": "Now give your final answer: only the JSON object."})
+            must_answer = True
+            continue
+        messages.append({"role": "assistant", "content": reply or "", "tool_calls": calls})
+        messages.extend(_run_tools(calls, toolbox))
+    raise InvalidAnswer("it never gave an answer")  # unreachable: the last turn has no tools
 
 
 def _is_json(text):

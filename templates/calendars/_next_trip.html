@@ -12,4 +12,10 @@
     <div class="next-trip-map" data-trip-map data-map-data="next-trip-map-data" data-map-compact data-live-bus
          role="region" aria-label="Map of the trip{% if next_trip.live %} and the bus{% endif %}"></div>
   {% endif %}
+  {# The rider's own question to the AI about this trip (#165), outside the live part, so a refresh never wipes what they're typing #}
+  {% if next_trip.ask %}
+    {% include "notifications/_question.html" with event=next_trip.plan.event question=next_trip.question %}
+  {% elif next_trip.ask_from %}
+    <div class="trip-ask"><span class="agent-later" title="The AI looks at the next buses, so it answers about trips in the next two hours."><i class="bi bi-clock" aria-hidden="true"></i>Ask the AI about this trip from {{ next_trip.ask_from|date:"g:i A" }}</span></div>
+  {% endif %}
 </section>

@@ -60,16 +60,7 @@
         {% if answer.checks %}
           <div class="agent-checked">
             <div class="agent-checked-title">What it checked</div>
-            <ul class="agent-checks">
-              {% for check in answer.checks %}
-                <li class="agent-check">
-                  <i class="bi bi-{{ check.icon }} agent-check-icon" aria-hidden="true"></i>
-                  <span class="agent-check-label">{{ check.label }}</span>
-                  <span class="agent-check-value">{% if check.crowd is not None %}<span class="agent-meter crowd-{{ check.crowd }}" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{% endif %}{{ check.value }}</span>
-                  {% if check.note %}<span class="agent-chip{% if check.tone %} is-{{ check.tone }}{% endif %}">{{ check.note }}</span>{% endif %}
-                </li>
-              {% endfor %}
-            </ul>
+            {% include "notifications/_agent_checks.html" with checks=answer.checks %}
           </div>
         {% endif %}
         {% if answer.notify and not alerts_on %}
