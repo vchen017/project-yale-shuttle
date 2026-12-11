@@ -47,6 +47,14 @@ and write our report, retrospective and checklist
   to ask again, and admins see each rider's use
   ([#247](https://github.com/vchen017/project-yale-shuttle/pull/247)). It's
   the "per-user AI usage limits" item on the course's AI list.
+- **Ask the AI in your own words:** on the next trip card, a rider can type a
+  question about that trip, like "Will I make it if I leave now?", and the
+  trip agent answers it with the same tools and live data. Every clock time in
+  the answer has to be one the live data or the rider gave, or the card says
+  it couldn't answer, and each question counts toward the hourly limit. On the
+  live feed on Dec 11, it answered "Leave by 9:52 AM for the 9:53 AM bus" and
+  refused an answer naming a bus 7 minutes after the real one
+  ([#251](https://github.com/vchen017/project-yale-shuttle/pull/251)).
 - **Accuracy at the pace riders see:** every prediction riders are shown, on
   the next-buses board and through the AI's tool, is recorded and scored each
   night against the buses' recorded arrivals, and the accuracy dashboard shows
@@ -121,9 +129,9 @@ flash-message colors and their fix
 ([#234](https://github.com/vchen017/project-yale-shuttle/issues/234),
 [#244](https://github.com/vchen017/project-yale-shuttle/issues/244)).
 
-Still open for the deadline (Dec 11): asking the AI about a trip in your own
-words ([#165](https://github.com/vchen017/project-yale-shuttle/issues/165),
-Austin), a stretch idea. The A/B reset and the bot's run (#47) follow the
-announced window after this report is submitted. Six of sprint 3's seven
+Asking the AI about a trip in your own words
+([#165](https://github.com/vchen017/project-yale-shuttle/issues/165)), a
+stretch idea, shipped on the last day. With it, all seven of sprint 3's
 stretch ideas have shipped: five in sprint 3 (#159, #160, #162 with #210,
-#163, #164) and #161 in this one. The last is #165.
+#163, #164), and #161 and #165 in this one. The A/B reset and the bot's run
+(#47) follow the announced window after this report is submitted.
