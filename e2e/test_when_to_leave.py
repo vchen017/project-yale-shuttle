@@ -189,7 +189,7 @@ class WhenToLeaveInABrowserTests(StaticLiveServerTestCase):
 
         # Ask the agent: the page asks in the background, then polls until it has answered.
         page.get_by_role("button", name="Ask the AI trip agent").click()
-        answer = page.locator("[data-agent]").first
+        answer = page.locator(".cal-block [data-agent]").first  # the event's, not the card's own-words box (#165)
         expect(answer).to_contain_text("No alert right now", timeout=20_000)
         expect(answer.locator("[data-agent-poll]")).to_have_count(0)
 

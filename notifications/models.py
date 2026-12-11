@@ -150,59 +150,20 @@ class TripNotification(models.Model):
         return f"{self.user} · {self.event_title} at {self.event_start:%Y-%m-%d %H:%M} UTC (#{self.sequence})"
 
 
-class AgentAnswer(models.Model):
-    """What the trip agent said when a rider asked it about one upcoming trip
-    on the when-to-leave page (#148), or why it couldn't say. One per event,
-    replaced when the rider asks again. Saved rather than kept in memory: the
-    agent answers from a thread of its own, and Render's free plan restarts
-    the server when it sleeps."""
+class FromTheAgent:
+    """What a page shows of an answer from the trip agent: whether it's still
+    on its way, why it couldn't answer, and what it checked. Shared by the
+    agent's answer about a trip (AgentAnswer, #148) and its answer to a
+    rider's own question (TripQuestion, #165), which both have status,
+    asked_at, reason and looked_up."""
 
     ASKING, ANSWERED, FAILED = "asking", "answered", "failed"
     STATUSES = [(ASKING, "Asking"), (ANSWERED, "Answered"), (FAILED, "Couldn't answer")]
-    REUSE = dt.timedelta(minutes=5)  # an answer this fresh is shown again rather than asked for again
     GIVE_UP = dt.timedelta(minutes=3)  # still asking after this long: its thread is gone (a restart)
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agent_answers")
-    # The event the way it survives the hourly calendar refresh, as in TripNotification.
-    calendar = models.ForeignKey("calendars.Calendar", on_delete=models.CASCADE, related_name="agent_answers")
-    event_uid = models.CharField(max_length=255)
-    event_start = models.DateTimeField()
-    status = models.CharField(max_length=8, choices=STATUSES, default=ASKING)
-    asked_at = models.DateTimeField()
-    answered_at = models.DateTimeField(null=True, blank=True)
-    notify = models.BooleanField(null=True, blank=True)
-    notify_at = models.DateTimeField(null=True, blank=True)
-    message = models.CharField(max_length=200, blank=True, default="")
-    looked_up = models.JSONField(
-        default=dict, blank=True, help_text="What the agent's tools read: the next bus's times and crowding."
-    )
-    reason = models.CharField(
-        max_length=200, blank=True, default="", help_text="Why the agent couldn't answer, as the rider reads it."
-    )
-
-    class Meta:
-        ordering = ["-asked_at"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["calendar", "event_uid", "event_start"], name="notifications_one_agent_answer_per_trip"
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.user} · {self.event_uid} at {self.event_start:%Y-%m-%d %H:%M} UTC ({self.status})"
 
     def gave_up(self, now=None):
         """Asked so long ago without an answer that its thread must be gone."""
         return self.status == self.ASKING and (now or timezone.now()) - self.asked_at >= self.GIVE_UP
-
-    def still_current(self, now=None):
-        """Show this again rather than ask again: still on its way, or answered within REUSE."""
-        now = now or timezone.now()
-        if self.status == self.ASKING:
-            return not self.gave_up(now)
-        return self.status == self.ANSWERED and now - self.asked_at < self.REUSE
-
-    # What the when-to-leave page shows (templates/notifications/_agent.html).
 
     @property
     def is_asking(self):
@@ -215,15 +176,6 @@ class AgentAnswer(models.Model):
     @property
     def failure(self):
         return "it took too long to answer" if self.gave_up() else self.reason
-
-    @property
-    def can_ask_again(self):
-        return not self.still_current()
-
-    @property
-    def notify_now(self):
-        """Its notification would go out right away, not at a later time."""
-        return bool(self.notify and self.notify_at and self.answered_at and self.notify_at <= self.answered_at)
 
     @property
     def checks(self):
@@ -267,6 +219,99 @@ class AgentAnswer(models.Model):
         if later < 0:
             return f"{-later} min early", "ok"
         return "On time", "ok"
+
+
+class AgentAnswer(FromTheAgent, models.Model):
+    """What the trip agent said when a rider asked it about one upcoming trip
+    on the when-to-leave page (#148), or why it couldn't say. One per event,
+    replaced when the rider asks again. Saved rather than kept in memory: the
+    agent answers from a thread of its own, and Render's free plan restarts
+    the server when it sleeps."""
+
+    REUSE = dt.timedelta(minutes=5)  # an answer this fresh is shown again rather than asked for again
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="agent_answers")
+    # The event the way it survives the hourly calendar refresh, as in TripNotification.
+    calendar = models.ForeignKey("calendars.Calendar", on_delete=models.CASCADE, related_name="agent_answers")
+    event_uid = models.CharField(max_length=255)
+    event_start = models.DateTimeField()
+    status = models.CharField(max_length=8, choices=FromTheAgent.STATUSES, default=FromTheAgent.ASKING)
+    asked_at = models.DateTimeField()
+    answered_at = models.DateTimeField(null=True, blank=True)
+    notify = models.BooleanField(null=True, blank=True)
+    notify_at = models.DateTimeField(null=True, blank=True)
+    message = models.CharField(max_length=200, blank=True, default="")
+    looked_up = models.JSONField(
+        default=dict, blank=True, help_text="What the agent's tools read: the next bus's times and crowding."
+    )
+    reason = models.CharField(
+        max_length=200, blank=True, default="", help_text="Why the agent couldn't answer, as the rider reads it."
+    )
+
+    class Meta:
+        ordering = ["-asked_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["calendar", "event_uid", "event_start"], name="notifications_one_agent_answer_per_trip"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} · {self.event_uid} at {self.event_start:%Y-%m-%d %H:%M} UTC ({self.status})"
+
+    def still_current(self, now=None):
+        """Show this again rather than ask again: still on its way, or answered within REUSE."""
+        now = now or timezone.now()
+        if self.status == self.ASKING:
+            return not self.gave_up(now)
+        return self.status == self.ANSWERED and now - self.asked_at < self.REUSE
+
+    # What the when-to-leave page shows (templates/notifications/_agent.html), with FromTheAgent's.
+
+    @property
+    def can_ask_again(self):
+        return not self.still_current()
+
+    @property
+    def notify_now(self):
+        """Its notification would go out right away, not at a later time."""
+        return bool(self.notify and self.notify_at and self.answered_at and self.notify_at <= self.answered_at)
+
+
+class TripQuestion(FromTheAgent, models.Model):
+    """A rider's own question to the AI about their next trip (#165), like
+    "If I leave at 3:45, will I make it?", asked on the next trip card, and
+    the AI's answer, or why it couldn't answer. The card shows the latest one
+    for the trip; earlier ones stay. Saved rather than kept in memory, like
+    AgentAnswer: the agent answers from a thread of its own."""
+
+    MAX_LENGTH = 200  # a question typed on a phone: assistant.question.MAX_QUESTION_LENGTH
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trip_questions")
+    # The event the way it survives the hourly calendar refresh, as in AgentAnswer.
+    calendar = models.ForeignKey("calendars.Calendar", on_delete=models.CASCADE, related_name="trip_questions")
+    event_uid = models.CharField(max_length=255)
+    event_start = models.DateTimeField()
+    question = models.CharField(max_length=MAX_LENGTH)
+    status = models.CharField(max_length=8, choices=FromTheAgent.STATUSES, default=FromTheAgent.ASKING)
+    asked_at = models.DateTimeField()
+    answered_at = models.DateTimeField(null=True, blank=True)
+    answer = models.CharField(  # assistant.question.MAX_ANSWER_LENGTH
+        max_length=400, blank=True, default="", help_text="The AI's answer, checked against the live times."
+    )
+    looked_up = models.JSONField(
+        default=dict, blank=True, help_text="What the agent's tools read: the next bus's times and crowding."
+    )
+    reason = models.CharField(
+        max_length=200, blank=True, default="", help_text="Why the AI couldn't answer, as the rider reads it."
+    )
+
+    class Meta:
+        ordering = ["-asked_at"]
+        indexes = [models.Index(fields=["calendar", "event_uid", "event_start"], name="notifications_question_trip")]
+
+    def __str__(self):
+        return f"{self.user} · {self.event_uid} at {self.event_start:%Y-%m-%d %H:%M} UTC ({self.status})"
 
 
 class AgentAsk(models.Model):

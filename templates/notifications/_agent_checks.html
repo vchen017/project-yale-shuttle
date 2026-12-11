@@ -1,0 +1,12 @@
+{# What the AI checked before it answered (FromTheAgent.checks): the Downtowner's time, our prediction and crowding, #}
+{# with a meter for crowding. Shared by the trip agent's answer (_agent.html) and a rider's own question (_question.html). #}
+<ul class="agent-checks">
+  {% for check in checks %}
+    <li class="agent-check">
+      <i class="bi bi-{{ check.icon }} agent-check-icon" aria-hidden="true"></i>
+      <span class="agent-check-label">{{ check.label }}</span>
+      <span class="agent-check-value">{% if check.crowd is not None %}<span class="agent-meter crowd-{{ check.crowd }}" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{% endif %}{{ check.value }}</span>
+      {% if check.note %}<span class="agent-chip{% if check.tone %} is-{{ check.tone }}{% endif %}">{{ check.note }}</span>{% endif %}
+    </li>
+  {% endfor %}
+</ul>

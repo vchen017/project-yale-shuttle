@@ -20,6 +20,7 @@ from django.utils.html import escape
 from crowding.models import CrowdReport
 from crowding.services import RouteCrowding
 from history.models import Calibration
+from notifications.models import TripQuestion
 from places.models import Place
 from transit.downtowner import FeedUnavailable
 from transit.next_buses import Board, Row
@@ -134,6 +135,44 @@ class NextTripTests(TestCase):
         self.assertIn("Leave around", office_hours)  # an event the card doesn't show keeps its whole block
         self.assertIn("data-trip-map", office_hours)
         self.assertNotIn("live on the card above", office_hours)
+
+    def card(self, live_board=None):
+        content = self.page(live_board)
+        return content[content.index("data-next-trip"):content.index('id="day-')]
+
+    def test_the_card_has_a_box_to_ask_the_ai_about_the_trip(self):
+        # #165: the rider's own words, about the card's trip, outside the live part a refresh swaps.
+        card = self.card()
+        self.assertIn(f'action="{reverse("ask-question")}"', card)
+        self.assertIn('name="uid" value="lecture@yale"', card)
+        self.assertIn('placeholder="Will I make it if I leave now?"', card)
+        positions = [card.index(marker) for marker in ("data-next-trip-live", "data-trip-map", 'class="trip-ask"')]
+        self.assertEqual(positions, sorted(positions))  # under the live part and the map
+        self.assertNotIn("trip-ask", self.refreshed()["html"])  # so what they're typing survives a refresh
+
+    def test_the_card_shows_the_rider_s_latest_question_and_its_answer(self):
+        asked = timezone.now() - dt.timedelta(minutes=2)
+        for minutes, text, answer in ((3, "Is it crowded?", "Riders report seats."), (0, "Is the bus late?", "No.")):
+            TripQuestion.objects.create(
+                user=self.user, calendar=self.calendar, event_uid=self.lecture.uid, event_start=self.lecture.start,
+                question=text, status=TripQuestion.ANSWERED, asked_at=asked - dt.timedelta(minutes=minutes),
+                answered_at=asked, answer=answer,
+            )
+        card = self.card()
+        self.assertIn("Is the bus late?", card)
+        self.assertIn('<div class="trip-ask-bubble is-ai">', card)
+        self.assertNotIn("Is it crowded?", card)  # only the latest
+        self.assertIn(f'action="{reverse("ask-question")}"', card)  # and the box to ask another
+
+    def test_more_than_two_hours_out_the_card_says_when_it_can_ask(self):
+        self.lecture.start = timezone.now() + dt.timedelta(hours=3)
+        self.lecture.save()
+        content = self.page()
+        self.assertIn('<section id="next-trip"', content)
+        card = content[content.index("data-next-trip"):content.index('id="day-')]
+        ask_from = shown_time(self.lecture.start - dt.timedelta(hours=2))
+        self.assertIn(f"Ask the AI about this trip from {ask_from}", card)
+        self.assertNotIn(f'action="{reverse("ask-question")}"', card)
 
     def test_crowding_and_a_detour_show_as_chips(self):
         self.crowd.current_level = 3
