@@ -82,10 +82,13 @@ Sprint 3 report.*
 
 ## What works on staging and production
 
-As of Dec 11, production runs the same code as staging: `5bb28a4`, promoted
-through the promote workflow on Dec 11
+As of Dec 11, production and staging run the same code: promoted through the
+promote workflow on Dec 11
 ([run](https://github.com/vchen017/project-yale-shuttle/actions/runs/48809091893)),
-with everything in the Sprint 3 report and everything above. Later commits on
+then again after the day's last code change
+([#254](https://github.com/vchen017/project-yale-shuttle/pull/254)), with
+everything in the Sprint 3 report and everything above. `/healthz` reports
+each deploy's commit. Later commits on
 `main` only change these docs. `/ecc1032/stats` answers on production, and the
 promote workflow's own checks (login, the A/B page, its stats) passed after the
 deploy.

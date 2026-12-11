@@ -39,7 +39,7 @@ run like tests: in CI with the LLM mocked, and by hand against the real model
 ([#39](https://github.com/vchen017/project-yale-shuttle/issues/39), growing
 the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
 
-- **The set:** `assistant/evals.py` holds 22 example trips, each with the
+- **The set:** `assistant/evals.py` holds 26 example trips, each with the
   decision we expect and the answer a good model would give. They cover buses
   on time, buses running late, tight trips, routes with no prediction, and the
   live feed being down (with our prediction, and with nothing at all). Each
@@ -52,7 +52,7 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   that every case is turned into the request we mean to send (including
   "the feed is unavailable" and "no prediction" in words, never blank), that
   each case's good answer passes through both the one-shot decision and the
-  tool-using agent, and that fifteen kinds of malformed answer and five kinds
+  tool-using agent, and that fourteen kinds of malformed answer and five kinds
   of failure (a timeout, no route, an HTTP 500, a rate limit, a dropped
   connection) become "don't notify" for every case without crashing. No test
   reaches the network.
@@ -72,7 +72,7 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   riders the real bus left under 15 minutes were **told**. Run it after loading
   history: `python manage.py import_history --since 2026-11-21`, then
   `OPENROUTER_API_KEY=... python manage.py evaluate_assistant --replay --since
-  2026-11-21 --until 2026-12-01 --trips 30` (add `--agent` for the agent). The
+  2026-11-21 --until 2026-12-02 --trips 30` (add `--agent` for the agent). The
   invented set also has four overnight cases (midnight to 6 AM, including a
   prediction that points at the next evening's bus) and fails any message that
   writes a time without AM or PM, like "15:47". The replay's own tests use a small
@@ -90,7 +90,7 @@ the set from [#37](https://github.com/vchen017/project-yale-shuttle/issues/37)).
   | Nov 29, 2026 | first | 12 of 22 | 16 of 22 |
   | Nov 29, 2026 | numbered rules, room figure, 12-hour times, quiet rule held in code ([#201](https://github.com/vchen017/project-yale-shuttle/issues/201)) | **22 of 22** | **21 of 22** |
   | Dec 1, 2026 | same prompt, on the 26-case set (four overnight cases, AM/PM check) ([#158](https://github.com/vchen017/project-yale-shuttle/issues/158)) | **26 of 26** | 22 of 26 |
-| Dec 1, 2026 | same prompt, alert times moved and riders with little room told in code ([#223](https://github.com/vchen017/project-yale-shuttle/issues/223)) | **26 of 26** | **26 of 26** |
+  | Dec 1, 2026 | same prompt, alert times moved and riders with little room told in code ([#223](https://github.com/vchen017/project-yale-shuttle/issues/223)) | **26 of 26** | **26 of 26** |
 
   Real recorded trips (Dec 1, 2026, same model; 30 trips from Nov 21, 24 and 30,
   `evaluate_assistant --replay --since 2026-11-21 --until 2026-12-02`, with `--agent`
