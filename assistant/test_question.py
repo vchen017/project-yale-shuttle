@@ -128,6 +128,16 @@ class AnswerQuestionTests(SimpleTestCase):
         self.assertEqual(chat.call_args_list[0].args[0][1]["content"],
                          question.ON_THE_WAY + 'The rider asks about this trip: "Will I make it?"')
 
+    def test_is_the_bus_running_late_is_answered_from_both_times(self):
+        # #264's chip: the feed's arrival against our prediction, both from the tools.
+        late = "Is the bus running late?"
+        text = "A little: the Downtowner says 8:45 AM, but we predict 8:50 AM. Leave by 8:40 AM."
+        answer, chat = ask([LOOK_UP_BOTH, answers({"answer": text})], text=late)
+        self.assertEqual(answer, text)
+        self.assertEqual(chat.call_args_list[0].args[0][1]["content"], f'The rider asks about this trip: "{late}"')
+        with self.assertLogs("assistant.question", "WARNING"), self.assertRaises(WrongTime):
+            ask([LOOK_UP_BOTH, answers({"answer": "Yes, about 10 minutes: it's due 8:55 AM."})], text=late)
+
     def test_an_answer_with_a_made_up_bus_time_isnt_shown(self):
         with self.assertLogs("assistant.question", "WARNING") as logs, self.assertRaises(WrongTime):
             ask([LOOK_UP_BOTH, answers({"answer": "The bus comes at 8:57 AM, so yes."})])

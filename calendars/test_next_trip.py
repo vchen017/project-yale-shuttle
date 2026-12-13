@@ -148,8 +148,9 @@ class NextTripTests(TestCase):
         self.assertIn('placeholder="Ask about this trip"', card)
         # #260: one-tap questions, hidden until core/agent.js shows them, so the box works without it.
         self.assertIn('class="trip-ask-chips" data-ask-chips hidden', card)
-        for chip in ("Will I make it if I leave now?", "When's the bus after this one?", "How crowded is it?"):
+        for chip in ("Will I make it if I leave now?", "When's the bus after this one?", "Is the bus running late?"):
             self.assertIn(chip, card)
+        self.assertNotIn("How crowded is it?", card)  # #264: crowd reports are often missing; a typed question still asks
         positions = [card.index(marker) for marker in ("data-next-trip-live", "data-trip-map", 'class="trip-ask"')]
         self.assertEqual(positions, sorted(positions))  # under the live part and the map
         self.assertNotIn("trip-ask", self.refreshed()["html"])  # so what they're typing survives a refresh
