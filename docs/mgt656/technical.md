@@ -269,6 +269,81 @@ when-to-leave page, so one rider can't use up our OpenRouter credits
   [production](https://yale-shuttle.onrender.com/admin/), and When to leave
   once a rider has asked 10 times in an hour.
 
+### 5. Structured LLM output that drives app behavior (AI)
+
+The trip agent never answers in free text that we pass along. It answers in a
+fixed JSON shape, and code checks that answer and acts on it: it decides
+whether a rider is alerted, times the push the trip-notification job sends, and
+fills in the verdict the when-to-leave page shows
+([#37](https://github.com/vchen017/project-yale-shuttle/issues/37),
+[#28](https://github.com/vchen017/project-yale-shuttle/issues/28),
+[#29](https://github.com/vchen017/project-yale-shuttle/issues/29)).
+
+- **The shape:** exactly three keys. `notify` is true or false. `notify_at` is
+  an ISO 8601 time with a UTC offset, or null when not notifying. `message` is
+  plain text of at most 160 characters, empty when not notifying. Anything
+  else is refused: other or missing keys, wrong types, a time with no offset or
+  that isn't a time, a message that is empty or too long. A model that answers
+  in prose after using its tools is asked once more with the tools off, which
+  turns on OpenRouter's JSON mode.
+- **What the app does with it:**
+  - The trip-notification job holds the decision and sends the push at
+    `notify_at`, waking for it. One that falls due before the job's next run
+    is sent at once.
+  - The when-to-leave page shows it as "Alert at 9:42 AM", "Alert now" or "No
+    alert right now", with the notification it would send and what it checked
+    ([#148](https://github.com/vchen017/project-yale-shuttle/issues/148)).
+- **Held in code, not left to the model:**
+  - A `notify_at` after the time to leave or the rider's deadline is moved to
+    10 minutes before the earlier of the two
+    ([#223](https://github.com/vchen017/project-yale-shuttle/issues/223)).
+  - "Don't notify" for a rider the bus leaves under 15 minutes, or who will be
+    late, becomes an alert built from the arrival times (#223).
+  - "Notify" for a rider with an hour or more to spare is held back, unless
+    our prediction is 10 or more minutes later than the feed's time, or the
+    bus after theirs comes too late
+    ([#201](https://github.com/vchen017/project-yale-shuttle/issues/201)).
+  - "Notify" with no arrival time to go by is refused.
+- **Typed questions** ([#165](https://github.com/vchen017/project-yale-shuttle/issues/165)):
+  the answer to a rider's own question is a JSON object with one key,
+  `answer`. Before the card shows it, every clock time in it has to be within
+  a minute of one the tools gave the model or one the rider wrote. Otherwise
+  the card says "Couldn't answer: its answer named a time the live bus times
+  don't".
+- **Handling failure:** an answer that doesn't fit counts as "don't notify",
+  since a missing alert is better than a wrong one. A rider who asked sees
+  "Couldn't answer" with the reason instead of a "no" the model never gave.
+  The same goes for an outage or a model that runs past 90 seconds.
+- **Tests:**
+  - `assistant/test_evalset.py` runs each of 14 kinds of malformed answer
+    through every one of the 26 cases, both through the one-shot decision and
+    through the agent, and every one becomes "don't notify" without crashing.
+  - `assistant/test_agent.py` covers the rules held in code above.
+  - For typed questions, `assistant/test_question.py` has 13 tests, and the
+    eval set has 7 typed-question cases (`evals.QUESTION_CASES`): when to
+    leave, the rider's own time, the feed down, no prediction, the bus after,
+    across midnight, and off topic. Through the agent with the model mocked,
+    each good answer is shown and each of 11 bad ones is refused: a made-up
+    bus time, the wrong half of the day, a time from a tool that had nothing to
+    give.
+- **Against real data:**
+  - On 45 recorded trips it hadn't seen, the decisions this JSON carries
+    alerted 75 to 80% of the riders whose real bus left them under 15
+    minutes (item 2).
+  - On the live feed on Dec 11, 2026, a typed question was answered "Leave by
+    9:52 AM for the 9:53 AM bus". An answer naming a bus 7 minutes after the
+    real one was refused. Rerun it with `scripts/ask-the-ai/live_check.py`
+    ([#251](https://github.com/vchen017/project-yale-shuttle/pull/251)).
+- **Main files:** `assistant/decide.py` (`REPLY_FORMAT`, `parse_answer`,
+  `settle`, `must_tell`, `plenty_of_room`), `assistant/agent.py` (`converse`
+  and `_decision`), `assistant/question.py`, `notifications/trips.py`
+  (`send_due`) and `notifications/ask.py`.
+- **See it working:** log in as the rider on
+  [staging](https://yale-shuttle-staging.onrender.com/when-to-leave/) or
+  [production](https://yale-shuttle.onrender.com/when-to-leave/). On When to
+  leave, "Ask the AI trip agent" shows the decision, and the box under the
+  next trip's map takes a typed question.
+
 ## Testing strategy
 
 - Django `TestCase` tests for each app, run with `python manage.py test`. CI runs

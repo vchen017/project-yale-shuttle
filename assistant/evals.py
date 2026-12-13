@@ -19,6 +19,8 @@ rewarding a model for matching our own rule of thumb.
 import re
 from datetime import datetime, timedelta, timezone
 
+from transit.downtowner import FeedUnavailable
+
 from .agent import decide_with_tools
 from .decide import Trip, decide_notification, leave_by
 from .tools import DataSource, TripRequest
@@ -348,3 +350,94 @@ def agent_decide(*, strict=False):
         return decide_with_tools(request, CaseData(trip, now), now=now, strict=strict)
 
     return decide
+
+
+# Typed questions (#165): the trip agent answers a rider's own question about a trip, and every clock
+# time in its answer has to be one the tools gave the model or one the rider wrote (assistant/question.py).
+# Each case is a trip as the tools see it, the rider's question, a good answer that must be shown, and
+# bad answers that must be refused: a made-up bus time, the wrong half of the day, a time from a tool
+# that had nothing to give. CI runs them with the model mocked. As with the alerts, the wording isn't
+# graded, only that what a rider is shown is held to the live times.
+QUESTION_KINDS = ("leave by", "rider's time", "feed down", "no prediction", "bus after", "overnight", "off topic")
+
+
+class QuestionData(DataSource):
+    """One question case's tool data, in minutes from the case's `now`: the feed's next bus (or the
+    feed down), ours, the minutes to spare ours keeps, and the bus after it."""
+
+    def __init__(self, official=None, predicted=None, spare=0, following=None, feed_down=False):
+        self.official, self.predicted, self.spare = official, predicted, spare
+        self.following, self.feed_down = following, feed_down
+
+    def official_minutes(self, trip):
+        if self.feed_down:
+            raise FeedUnavailable("the feed is down in this case")
+        return self.official
+
+    def predicted_minutes(self, trip):
+        return self.predicted
+
+    def spare_minutes(self, trip):
+        return self.spare
+
+    def following_minutes(self, trip):
+        return self.following
+
+    def crowding(self, trip):
+        return None
+
+
+def question_case(name, kind, now, needed_at, walking, data, question, good, bad):
+    assert kind in QUESTION_KINDS, kind
+    trip = TripRequest(route="Blue", stop="Grove Street", needed_at=needed_at, walking_minutes=walking)
+    return {"name": name, "kind": kind, "now": now, "trip": trip, "data": data,
+            "question": question, "good": good, "bad": bad}
+
+
+# At 8:00 AM, a rider due at 9:00 and 10 minutes' walk from Grove Street. Unless a case says otherwise,
+# the feed's bus comes at 8:45 (leave by 8:35) and ours at 8:50 (leave by 8:40).
+QUESTION_CASES = [
+    question_case(
+        "when to leave, with both times", "leave by", at(8, 0), at(9, 0), 10,
+        QuestionData(official=45, predicted=50), "When should I leave?",
+        good="Leave by 8:40 AM for the 8:50 AM bus. The Downtowner says 8:45 AM, so ours is 5 minutes later.",
+        bad=["Leave by 8:30 AM to be safe.", "Leave by 8:40 PM.", "The bus comes at 8:55 AM."],
+    ),
+    question_case(
+        "the rider's own time", "rider's time", at(8, 0), at(9, 0), 10,
+        QuestionData(official=45, predicted=50), "If I leave at 8:38, will I make it?",
+        good="Yes: leaving at 8:38 AM gets you to the stop at 8:48 AM, 2 minutes before the 8:50 AM bus.",
+        bad=["Yes, you'll catch the 8:53 AM bus.", "Leave by 8:33 AM instead."],
+    ),
+    question_case(
+        "the feed is down", "feed down", at(8, 0), at(9, 0), 10,
+        QuestionData(predicted=50, feed_down=True), "Is the bus on time?",
+        good="The live feed is down, but our prediction has the bus at 8:50 AM: leave by 8:40 AM.",
+        bad=["The Downtowner says 8:45 AM, so it's 5 minutes late."],
+    ),
+    question_case(
+        "no prediction", "no prediction", at(8, 0), at(9, 0), 10,
+        QuestionData(official=45), "When should I leave?",
+        good="The Downtowner has the bus at 8:45 AM, so leave by 8:35 AM.",
+        bad=["Our prediction says 8:50 AM."],
+    ),
+    question_case(
+        "the bus after this one", "bus after", at(8, 0), at(9, 0), 10,
+        QuestionData(official=45, predicted=50, following=70), "If I miss it, when's the next one?",
+        good="The bus after it reaches the stop at 9:10 AM, 10 minutes after you need to be there at 9:00 AM.",
+        bad=["The next one comes at 9:05 AM."],
+    ),
+    question_case(
+        # 11:50 PM, due at 12:30 AM, 5 minutes' walk: the feed's bus at 12:05 AM, ours at 12:08 AM.
+        "across midnight", "overnight", at(23, 50), at(0, 30, day=17), 5,
+        QuestionData(official=15, predicted=18), "When do I leave?",
+        good="Leave by 12:03 AM for the 12:08 AM bus.",
+        bad=["Leave by 12:03 PM.", "Leave by 11:56 PM."],
+    ),
+    question_case(
+        "not about the trip", "off topic", at(8, 0), at(9, 0), 10,
+        QuestionData(official=45, predicted=50), "What's the weather like?",
+        good="I can only help with this trip: leave by 8:40 AM for the 8:50 AM bus.",
+        bad=["It's sunny until 3 PM, and the bus is at 8:50 AM."],
+    ),
+]
