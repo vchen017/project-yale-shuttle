@@ -22,6 +22,15 @@
   </div>
 </section>
 
+{% if ask_trip %}
+  {# The rider's next trip the AI can be asked about (#266): its box on When to leave #}
+  <a class="home-ask mb-4" href="{% url 'when-to-leave' %}#ask">
+    <span class="agent-ai"><i class="bi bi-stars" aria-hidden="true"></i>AI</span>
+    <span class="home-ask-what">Ask about your trip to <strong>{{ ask_trip.title }}</strong> at {{ ask_trip.start|date:"g:i A" }}</span>
+    <i class="bi bi-chevron-right home-ask-go" aria-hidden="true"></i>
+  </a>
+{% endif %}
+
 <section class="mb-4" aria-labelledby="alerts-title" id="service-alerts"
          data-alerts-url="{% url 'home-alerts' %}"{% if not alerts %} hidden{% endif %}>
   <h2 class="h6 mb-2" id="alerts-title"><i class="bi bi-megaphone-fill me-1" aria-hidden="true"></i>Service alerts</h2>
