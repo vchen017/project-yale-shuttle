@@ -2,6 +2,7 @@
 a browser needs for push: the service worker and the app manifest (#27). Also
 the endpoints for asking the trip agent from the when-to-leave page (#148)."""
 
+import datetime as dt
 import json
 
 from django.conf import settings
@@ -12,9 +13,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.templatetags.static import static
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_POST, require_safe
 
+from calendars import next_trip
 from calendars.models import Calendar, Event
 from places.models import Place
 
@@ -182,7 +185,7 @@ def ask_question(request):
             return JsonResponse({"error": problem}, status=400)
         messages.warning(request, problem)
         return redirect(f"{reverse('when-to-leave')}#next-trip")
-    record = ask.ask_question(request.user, event, question)
+    record = ask.ask_question(request.user, event, question, follow=_following(request, event))
     if _wants_json(request):
         return JsonResponse(_question_json(request, record))
     return redirect(f"{reverse('when-to-leave')}#next-trip")
@@ -195,6 +198,26 @@ def question_answer(request, pk):
     card polls for (#165)."""
     record = get_object_or_404(TripQuestion, pk=pk, user=request.user)
     return JsonResponse(_question_json(request, record))
+
+
+def _following(request, event):
+    """The bus the next trip card follows for this event (#261), from the
+    rider's own session, or None when it isn't following this trip: the
+    question is then about the trip as planned from Home. Read on the server,
+    so a page can't claim a bus the card never followed."""
+    record = next_trip.followed(request.session, timezone.now(), request.user)
+    if not record or (record.get("calendar_id"), record.get("uid")) != (event.calendar_id, event.uid):
+        return None
+    try:
+        if dt.datetime.fromisoformat(record.get("start") or "") != event.start:
+            return None
+    except ValueError:
+        return None
+    return {
+        "route_id": record["route"]["id"], "route": record["route"]["name"],
+        "board_id": record["board"]["id"], "board": record["board"]["name"],
+        "bus_id": record.get("bus_id"), "boarded": bool((record.get("progress") or {}).get("boarded")),
+    }
 
 
 def _event_gone(request):

@@ -1,4 +1,5 @@
 import datetime as dt
+from types import SimpleNamespace
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -125,9 +126,16 @@ def leave(request):
             next_trip.remember(request.session, card, home, now)
     # The rider can ask the AI about the card's trip in their own words (#165),
     # as the agent is asked: a bus to catch, from two hours before the event.
-    if card is not None and not card.following and ask.has_a_bus(card.plan):
+    # Following the bus (#261), until they're on it: the card then says when
+    # they'll be there.
+    if card is not None and card.following:
+        card.ask = not (card.record.get("progress") or {}).get("boarded")
+        card.ask_event = SimpleNamespace(calendar_id=card.record["calendar_id"], uid=card.record["uid"], start=card.start)
+        card.question = ask.latest_question(request.user, card.ask_event) if card.ask else None
+    elif card is not None and ask.has_a_bus(card.plan):
         card.ask_from = ask.ask_from(card.plan.event, now)
         card.ask = card.ask_from is None
+        card.ask_event = card.plan.event
         card.question = questions.get(ask.key(card.plan.event)) if card.ask else None
     # The event the card shows keeps its title and the agent in the calendar,
     # but not its time to leave, steps and map: the card has them live (#173).

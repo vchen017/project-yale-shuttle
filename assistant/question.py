@@ -61,16 +61,25 @@ class WrongTime(InvalidAnswer):
     """The answer names a clock time that neither the live data nor the rider gave."""
 
 
-def answer_question(trip, question, data=None, *, now=None):
+ON_THE_WAY = (
+    "The rider has already set off for the stop, to catch the bus the app is following, and the tools "
+    "are about that bus: how far they still have to walk isn't known, so the walk shows as 0 minutes. "
+)
+
+
+def answer_question(trip, question, data=None, *, now=None, on_the_way=False):
     """The agent's answer to the rider's question about one trip, as text, checked against the live
     times. `trip` is a tools.TripRequest and `data` where its tools read (default: the live feed, our
-    predictions and crowd reports). Raises openrouter.OpenRouterError when the model can't be reached
-    or doesn't finish in time, WrongTime when the answer names a time the live data and the question
-    don't, and InvalidAnswer when it doesn't fit otherwise."""
+    predictions and crowd reports). With on_the_way, the rider is already heading for the stop to catch
+    the bus the next trip card follows (#261), and the model is told so. Raises
+    openrouter.OpenRouterError when the model can't be reached or doesn't finish in time, WrongTime
+    when the answer names a time the live data and the question don't, and InvalidAnswer when it
+    doesn't fit otherwise."""
     toolbox = ToolBox(trip, data or LiveData(), now or timezone.now())
     replies = []
+    ask = f'{ON_THE_WAY if on_the_way else ""}The rider asks about this trip: "{question}"'
     try:
-        text = parse_answer(converse(SYSTEM_PROMPT, f'The rider asks about this trip: "{question}"', toolbox, replies))
+        text = parse_answer(converse(SYSTEM_PROMPT, ask, toolbox, replies))
         check_times(text, allowed_times(toolbox, question))
     except InvalidAnswer as error:
         logger.warning("The agent's answer to a rider's question didn't fit (%s): %.200r", error, replies[-1] if replies else None)

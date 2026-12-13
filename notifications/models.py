@@ -305,6 +305,10 @@ class TripQuestion(FromTheAgent, models.Model):
     reason = models.CharField(
         max_length=200, blank=True, default="", help_text="Why the AI couldn't answer, as the rider reads it."
     )
+    follow = models.JSONField(
+        null=True, blank=True,
+        help_text="Asked while the next trip card followed the trip's bus (#261): that bus, its route and stop.",
+    )
 
     class Meta:
         ordering = ["-asked_at"]

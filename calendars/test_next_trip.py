@@ -385,6 +385,34 @@ class FollowingTests(TestCase):
     def clock(self, later):
         return shown_time(self.start + dt.timedelta(minutes=later))
 
+    def test_following_the_bus_the_card_still_takes_a_question_until_the_rider_boards(self):
+        # #261: past "Leave by", the card follows the bus, and the rider can still ask about it.
+        self.card()  # before "Leave by": the card remembers the bus
+        get_off = self.remembered()["get_off"]
+        self.routes = [{"id": 1, "stops": [97, 30, 99, get_off["id"]]}]
+        self.at = {30: 2, get_off["id"]: 9}
+        following = self.card(later=12)
+        self.assertIn("On your way", following)
+        self.assertIn(f'action="{reverse("ask-question")}"', following)
+        self.assertIn('name="uid" value="lecture@yale"', following)
+
+        # Asked now, the question is about that bus at Union Station, read from the session.
+        with self.at_minute(12), mock.patch("notifications.trips._in_background"):
+            self.client.post(reverse("ask-question"), {
+                "calendar": self.lecture.calendar_id, "uid": self.lecture.uid,
+                "start": self.lecture.start.isoformat(), "question": "Will I make it?",
+            }, headers={"accept": "application/json"})
+        question = TripQuestion.objects.get()
+        self.assertEqual(question.follow, {
+            "route_id": 1, "route": "Blue - Weekday Daytime", "board_id": 30, "board": "Union Station",
+            "bus_id": 812, "boarded": False,
+        })
+        self.assertIn("Will I make it?", self.card(later=13))  # the card shows it
+
+        # On the bus, the card says when they'll be there: no box.
+        self.last_stop, self.at = 30, {get_off["id"]: 6}
+        self.assertNotIn(f'action="{reverse("ask-question")}"', self.card(later=15))
+
     def test_it_follows_the_bus_from_the_stop_to_the_event(self):
         # Before "Leave by" (in 11 minutes), the card remembers the bus it says to catch.
         before = self.card()
