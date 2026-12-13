@@ -441,6 +441,12 @@
 .trip-ask-label { background: #fff; }
 .trip-ask-label .agent-ai { margin-right: 0; }
 .trip-ask-form .form-control { min-width: 0; }
+/* One-tap questions under the box (#260), and the box on each trip in the next two hours. */
+.trip-ask-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+.trip-ask-chip { padding: 0.15rem 0.7rem; border-radius: 999px; border: 1px solid var(--bs-primary-border-subtle); background: #fff; color: var(--ys-blue); font-size: 0.85rem; font-weight: 600; }
+.trip-ask-chip:hover, .trip-ask-chip:focus-visible { background: var(--bs-primary-bg-subtle); }
+.trip-ask-chip:disabled { opacity: 0.6; }
+.cal-block > .trip-ask { margin-top: 0.75rem; }
 @media (max-width: 767.98px) {
   .next-trip { grid-template-columns: minmax(0, 1fr); padding: 0.85rem 1rem; }
   .next-trip-map { height: 11rem; }

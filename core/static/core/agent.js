@@ -37,11 +37,22 @@
     if (form) {
       form.addEventListener("submit", (event) => {
         event.preventDefault();
-        form.querySelector("button").disabled = true;
+        form.querySelectorAll("button").forEach((button) => (button.disabled = true));
         getJSON(form.action, { method: "POST", body: new FormData(form) })
           .then((answer) => swap(box, answer.html, 0))
           .catch(() => form.submit()); // fall back to the plain form
       });
+      // One-tap questions (#260): shown only here, so without JavaScript the box is just the box.
+      const chips = form.querySelector("[data-ask-chips]");
+      if (chips && form.elements.question) {
+        chips.hidden = false;
+        chips.querySelectorAll("[data-ask-chip]").forEach((chip) =>
+          chip.addEventListener("click", () => {
+            form.elements.question.value = chip.textContent.trim();
+            form.requestSubmit();
+          }),
+        );
+      }
     }
     if (box.dataset.agentPoll) poll(box, polls);
   }
