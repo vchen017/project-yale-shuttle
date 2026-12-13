@@ -99,10 +99,12 @@ def leave(request):
     ]
     rideable = [plan for plan in every_plan if plan.leave_by is not None]
     answers = ask.answers_for(request.user, [plan.event for plan in rideable])
+    questions = ask.questions_for(request.user, [plan.event for plan in rideable])  # the rider's own (#165)
     for plan in rideable:
         plan.has_a_bus = ask.has_a_bus(plan)
         plan.ask_from = ask.ask_from(plan.event, now)
         plan.agent_answer = answers.get(ask.key(plan.event))
+        plan.question = questions.get(ask.key(plan.event))
         _timeline(plan, now)
         plan.map, plan.map_id = _trip_map(plan, home, routes_by_id), f"trip-map-{plan.event.pk}"
     # The next trip, live, on top (#157). Not while the feed is down: "no
@@ -126,7 +128,7 @@ def leave(request):
     if card is not None and not card.following and ask.has_a_bus(card.plan):
         card.ask_from = ask.ask_from(card.plan.event, now)
         card.ask = card.ask_from is None
-        card.question = ask.latest_question(request.user, card.plan.event) if card.ask else None
+        card.question = questions.get(ask.key(card.plan.event)) if card.ask else None
     # The event the card shows keeps its title and the agent in the calendar,
     # but not its time to leave, steps and map: the card has them live (#173).
     for plan in every_plan:

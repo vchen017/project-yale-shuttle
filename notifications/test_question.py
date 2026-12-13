@@ -123,6 +123,16 @@ class AskQuestionTests(Rider, TestCase):
         self.assertEqual((record.status, record.reason), (TripQuestion.FAILED, "the event has started"))
         self.assertEqual(AgentAsk.objects.count(), 0)
 
+    def test_the_page_gets_each_events_latest_question_in_one_go(self, network, plan_event):
+        first, _ = self.ask("Is it crowded?")
+        self.answer_it(first, ReadsTheTimes())
+        second, _ = self.ask("Will I make it?", now=ASKED + dt.timedelta(minutes=1))
+        other = self.calendar.events.create(uid="other", title="Other", start=self.event.start + dt.timedelta(hours=1))
+        with self.assertNumQueries(1):
+            found = ask.questions_for(self.rider, [self.event, other])
+        self.assertEqual(found, {ask.key(self.event): second})
+        self.assertEqual(ask.questions_for(self.rider, []), {})
+
     def test_the_real_agent_is_the_default(self, network, plan_event):
         record, _ = self.ask()
         with mock.patch.object(ask, "answer_own_question", return_value="Leave by 9:47 AM.") as agent, \

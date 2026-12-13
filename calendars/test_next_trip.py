@@ -145,7 +145,11 @@ class NextTripTests(TestCase):
         card = self.card()
         self.assertIn(f'action="{reverse("ask-question")}"', card)
         self.assertIn('name="uid" value="lecture@yale"', card)
-        self.assertIn('placeholder="Will I make it if I leave now?"', card)
+        self.assertIn('placeholder="Ask about this trip"', card)
+        # #260: one-tap questions, hidden until core/agent.js shows them, so the box works without it.
+        self.assertIn('class="trip-ask-chips" data-ask-chips hidden', card)
+        for chip in ("Will I make it if I leave now?", "When's the bus after this one?", "How crowded is it?"):
+            self.assertIn(chip, card)
         positions = [card.index(marker) for marker in ("data-next-trip-live", "data-trip-map", 'class="trip-ask"')]
         self.assertEqual(positions, sorted(positions))  # under the live part and the map
         self.assertNotIn("trip-ask", self.refreshed()["html"])  # so what they're typing survives a refresh
@@ -163,6 +167,35 @@ class NextTripTests(TestCase):
         self.assertIn('<div class="trip-ask-bubble is-ai">', card)
         self.assertNotIn("Is it crowded?", card)  # only the latest
         self.assertIn(f'action="{reverse("ask-question")}"', card)  # and the box to ask another
+
+    def test_every_trip_in_the_next_two_hours_gets_its_own_box(self):
+        # #260: the lecture is on the card, the seminar an hour later gets a box of its own in the
+        # calendar, and the evening talk, more than two hours off, gets none yet.
+        seminar = Event.objects.create(
+            calendar=self.calendar, uid="seminar@yale", title="Seminar",
+            start=timezone.now() + dt.timedelta(minutes=90), location="Watson Center, 60 Sachem Street",
+        )
+        talk = Event.objects.create(
+            calendar=self.calendar, uid="talk@yale", title="Evening talk",
+            start=timezone.now() + dt.timedelta(hours=4), location="Watson Center, 60 Sachem Street",
+        )
+        TripQuestion.objects.create(
+            user=self.user, calendar=self.calendar, event_uid=seminar.uid, event_start=seminar.start,
+            question="Is it crowded?", status=TripQuestion.ANSWERED, asked_at=timezone.now(), answer="Seats.",
+        )
+        content = self.page()
+        ask = f'action="{reverse("ask-question")}"'
+        lecture = content[content.index(f'id="event-{self.lecture.pk}"'):content.index(f'id="event-{seminar.pk}"')]
+        later = content[content.index(f'id="event-{seminar.pk}"'):content.index(f'id="event-{talk.pk}"')]
+        evening = content[content.index(f'id="event-{talk.pk}"'):]
+        self.assertNotIn(ask, lecture)  # its box is on the card
+        self.assertIn(ask, later)
+        self.assertIn('name="uid" value="seminar@yale"', later)
+        self.assertIn("Is it crowded?", later)  # its own latest question
+        self.assertNotIn(ask, evening)
+        self.assertEqual(content.count(ask), 2)  # the card's and the seminar's
+        ids = re.findall(r'<input id="(ask-[^"]+)"', content)
+        self.assertEqual(len(ids), len(set(ids)), ids)  # one id per box
 
     def test_more_than_two_hours_out_the_card_says_when_it_can_ask(self):
         self.lecture.start = timezone.now() + dt.timedelta(hours=3)

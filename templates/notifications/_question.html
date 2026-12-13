@@ -27,11 +27,18 @@
       <input type="hidden" name="calendar" value="{{ event.calendar_id }}">
       <input type="hidden" name="uid" value="{{ event.uid }}">
       <input type="hidden" name="start" value="{{ event.start|date:'c' }}">
+      {# One id per trip, since every trip in the next two hours can have its own box on the page (#260) #}
       <div class="input-group">
-        <label class="input-group-text trip-ask-label" for="trip-ask-question"><span class="agent-ai"><i class="bi bi-stars" aria-hidden="true"></i>AI</span><span class="visually-hidden">Ask the AI about this trip</span></label>
-        <input id="trip-ask-question" class="form-control" type="text" name="question" maxlength="200" required
-               autocomplete="off" enterkeyhint="send" placeholder="Will I make it if I leave now?">
+        <label class="input-group-text trip-ask-label" for="ask-{{ event.uid|slugify }}-{{ event.start|date:'U' }}"><span class="agent-ai"><i class="bi bi-stars" aria-hidden="true"></i>AI</span><span class="visually-hidden">Ask the AI about this trip</span></label>
+        <input id="ask-{{ event.uid|slugify }}-{{ event.start|date:'U' }}" class="form-control" type="text" name="question" maxlength="200" required
+               autocomplete="off" enterkeyhint="send" placeholder="Ask about this trip">
         <button class="btn btn-agent" type="submit"><i class="bi bi-send-fill" aria-hidden="true"></i><span class="visually-hidden">Ask</span></button>
+      </div>
+      {# One-tap questions (#260): core/agent.js shows them and sends the one tapped, through the same form #}
+      <div class="trip-ask-chips" data-ask-chips hidden>
+        <button type="button" class="trip-ask-chip" data-ask-chip>Will I make it if I leave now?</button>
+        <button type="button" class="trip-ask-chip" data-ask-chip>When's the bus after this one?</button>
+        <button type="button" class="trip-ask-chip" data-ask-chip>How crowded is it?</button>
       </div>
     </form>
   {% endif %}

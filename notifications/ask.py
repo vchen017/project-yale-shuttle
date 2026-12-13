@@ -217,6 +217,26 @@ def latest_question(user, event):
     ).first()
 
 
+def questions_for(user, events):
+    """The rider's latest question about each of these events that has one
+    (#165, #260), by key(event): one query for the when-to-leave page."""
+    events = list(events)
+    if not events:
+        return {}
+    wanted = {key(event) for event in events}
+    found = TripQuestion.objects.filter(
+        user=user,
+        calendar_id__in={event.calendar_id for event in events},
+        event_start__in={event.start for event in events},
+    ).order_by("-asked_at")
+    latest = {}
+    for question in found:
+        trip = (question.calendar_id, question.event_uid, question.event_start)
+        if trip in wanted:
+            latest.setdefault(trip, question)
+    return latest
+
+
 def _count_or_refuse(record, user, now):
     """Count a question that's about to go to the AI toward the rider's hourly
     limit (#161), or mark the record failed instead: with no OpenRouter key,
