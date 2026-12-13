@@ -13,7 +13,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 
-from assistant import decide, evals, openrouter
+from assistant import decide, evals, openrouter, question
 from assistant.decide import DONT_NOTIFY, decide_notification
 
 from .test_agent import LOOK_EVERYTHING_UP, answers
@@ -358,3 +358,31 @@ class OvernightAndTimeFormatTests(SimpleTestCase):
             with self.subTest(case["name"]):
                 decision = decide.parse_answer(case["mock_reply"], case["trip"])
                 self.assertIsNone(evals.bare_time(decision.message), decision.message)
+
+
+class QuestionCaseTests(SimpleTestCase):
+    """The typed-question cases (#165), through the agent with the model mocked: each good answer
+    is shown, and each bad one, a time the live data and the rider never gave, is refused."""
+
+    def ask(self, case, answer):
+        replies = [LOOK_EVERYTHING_UP, answers({"answer": answer})]
+        with mock.patch("assistant.agent.openrouter.chat_message", side_effect=replies):
+            return question.answer_question(case["trip"], case["question"], case["data"], now=case["now"])
+
+    def test_every_kind_is_covered_by_distinct_cases(self):
+        names = [case["name"] for case in evals.QUESTION_CASES]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual({case["kind"] for case in evals.QUESTION_CASES}, set(evals.QUESTION_KINDS))
+
+    def test_every_good_answer_is_shown(self):
+        for case in evals.QUESTION_CASES:
+            with self.subTest(case["name"]):
+                self.assertEqual(self.ask(case, case["good"]), case["good"])
+
+    def test_every_bad_answer_is_refused(self):
+        for case in evals.QUESTION_CASES:
+            self.assertTrue(case["bad"], case["name"])
+            for bad in case["bad"]:
+                with self.subTest(case["name"], answer=bad), self.assertLogs("assistant.question", "WARNING"), \
+                        self.assertRaises(question.WrongTime):
+                    self.ask(case, bad)
