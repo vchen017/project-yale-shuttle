@@ -9,7 +9,7 @@ charset-normalizer==3.5.2
 cryptography==50.0.0; sys_platform != "darwin" or platform_machine != "x86_64"
 cryptography==48.0.1; sys_platform == "darwin" and platform_machine == "x86_64"  # 49 and later have no Intel Mac builds
 dj-database-url==3.1.2
-django==5.2.18
+django==5.2.20
 frozenlist==1.8.0
 gunicorn==26.2.0
 http-ece==1.2.1
