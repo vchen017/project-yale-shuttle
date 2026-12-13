@@ -42,9 +42,10 @@ from assistant.agent import decide_with_tools
 from assistant.decide import InvalidAnswer
 from assistant.question import WrongTime
 from assistant.question import answer_question as answer_own_question
-from assistant.tools import DataSource
+from assistant.tools import DataSource, LiveData, TripRequest
 from calendars.models import Event
 from places.models import Place
+from transit import downtowner
 from transit.downtowner import FeedUnavailable
 from transit.network import network
 
@@ -96,6 +97,44 @@ class Looked(DataSource):
     def crowding(self, trip):
         self.seen["crowding"] = answer = self.source.crowding(trip)
         return answer
+
+
+class FollowedData(LiveData):
+    """The live data for the bus the next trip card follows (#261), at the
+    stop the rider is heading for: the feed's minutes for that bus, the same
+    minutes corrected as the card shows them (#153), and the route's next bus
+    after it there. One read of the stop's arrivals, so the tools agree."""
+
+    def __init__(self, bus_id):
+        self.bus_id, self._arrivals = bus_id, None
+
+    def arrivals(self, trip):
+        if self._arrivals is None:
+            self._arrivals = [
+                arrival for arrival in downtowner.etas(trip.stop_id)
+                if arrival["route_id"] == trip.route_id and arrival["minutes"] >= 0
+            ]
+        return self._arrivals
+
+    def official_minutes(self, trip):
+        times = [a["minutes"] for a in self.arrivals(trip) if self.bus_id is None or a["bus_id"] == self.bus_id]
+        return min(times) if times else None
+
+    def predicted_minutes(self, trip):
+        from history.predictions import stored_corrections
+
+        minutes = self.official_minutes(trip)
+        if minutes is None:
+            return None
+        corrected = stored_corrections().correct(trip.route_id, minutes)
+        return minutes if corrected is None else round(corrected)
+
+    def following_minutes(self, trip):
+        mine = self.official_minutes(trip)
+        if mine is None:
+            return None
+        later = [a["minutes"] for a in self.arrivals(trip) if a["bus_id"] != self.bus_id and a["minutes"] > mine]
+        return min(later) if later else None
 
 
 def key(event):
@@ -184,14 +223,15 @@ def start(user, event, now=None):
     return answer
 
 
-def ask_question(user, event, question, now=None):
+def ask_question(user, event, question, now=None, follow=None):
     """Send the AI the rider's own question about one of their events (#165),
     from the next trip card. Returns the TripQuestion, which the agent answers
     from a thread of its own once this request's changes commit. It counts
     toward the rider's hourly limit as start's questions do, and past it says
     when they can ask again, without asking the AI. A question about the same
     trip that's still on its way is returned instead, so a double tap doesn't
-    ask twice."""
+    ask twice. `follow` is the bus the card followed when it was asked (#261),
+    from the rider's session: then the agent is asked about that bus."""
     now = now or timezone.now()
     trip = {"calendar_id": event.calendar_id, "event_uid": event.uid, "event_start": event.start}
     with transaction.atomic():
@@ -201,7 +241,9 @@ def ask_question(user, event, question, now=None):
         ).first()
         if on_its_way is not None:
             return on_its_way
-        record = TripQuestion(user=user, question=question[: TripQuestion.MAX_LENGTH], asked_at=now, **trip)
+        record = TripQuestion(
+            user=user, question=question[: TripQuestion.MAX_LENGTH], asked_at=now, follow=follow, **trip
+        )
         _count_or_refuse(record, user, now)
         record.save()
     if record.status == TripQuestion.ASKING:
@@ -295,8 +337,12 @@ def answer_question(pk, now=None, ask_ai=None):
         return None  # the rider disconnected their calendar while the agent thought
 
     def ask():
-        request, data = _trip_for(record, now)
-        text = ask_ai(request, record.question, data, now=now)
+        if record.follow:  # asked while the card followed the trip's bus (#261)
+            request, data = _followed_trip(record, now)
+            text = ask_ai(request, record.question, data, now=now, on_the_way=True)
+        else:
+            request, data = _trip_for(record, now)
+            text = ask_ai(request, record.question, data, now=now)
         return {"answer": text[:400], "looked_up": _looked_up(request, data.seen, now)}
 
     return _settle(record, now, ask)
@@ -327,10 +373,9 @@ def _settle(record, now, ask):
     return _finish(record, status=record.ANSWERED, answered_at=now, **fields)
 
 
-def _trip_for(record, now):
-    """The trip the agent is asked about for the record's event, as a
-    tools.TripRequest, and the data its tools read, which notes what they
-    looked up. Raises Unanswerable when there's nothing to ask it about."""
+def _event_for(record, now):
+    """The record's event, if the agent can be asked about it now. Raises
+    Unanswerable when it's gone, has started or is still too far off."""
     event = (
         Event.objects.filter(calendar_id=record.calendar_id, uid=record.event_uid, start=record.event_start)
         .select_related("calendar")
@@ -343,6 +388,15 @@ def _trip_for(record, now):
     if ask_from(event, now):
         when = dateformat.format(timezone.localtime(ask_from(event, now)), "g:i A")
         raise Unanswerable(f"it's more than {trips._hours(AHEAD)} away, and the agent looks at the next buses: ask from {when}")
+    return event
+
+
+def _trip_for(record, now):
+    """The trip the agent is asked about for the record's event, planned from
+    the rider's Home, as a tools.TripRequest, and the data its tools read,
+    which notes what they looked up. Raises Unanswerable when there's nothing
+    to ask it about."""
+    event = _event_for(record, now)
     home = Place.objects.filter(user_id=record.user_id, is_home=True).first()
     if home is None:
         raise Unanswerable("there's no Home to plan the trip from")
@@ -361,6 +415,23 @@ def _trip_for(record, now):
         raise Unanswerable("there's no bus time to go by: the feed lists no bus and we have no prediction")
     data.seen.clear()  # picking the route read the times too; keep only what the agent looks up
     return request, data
+
+
+def _followed_trip(record, now):
+    """For a question asked while the card follows the trip's bus (#261): the
+    trip as the agent is asked about it, at the stop the rider is heading
+    for, with that bus's live data. Their walk there isn't known, so it's 0.
+    Raises Unanswerable when there's nothing to ask about, or they're on the
+    bus already, when the card says when they'll be there."""
+    event = _event_for(record, now)
+    follow = record.follow
+    if follow.get("boarded"):
+        raise Unanswerable("you're on the bus: the card shows when you'll be there")
+    request = TripRequest(
+        route=follow["route"], stop=follow["board"], needed_at=event.start, walking_minutes=0,
+        route_id=follow["route_id"], stop_id=follow["board_id"],
+    )
+    return request, Looked(FollowedData(follow.get("bus_id")))
 
 
 def _looked_up(request, seen, now):

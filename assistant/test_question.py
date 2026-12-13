@@ -120,6 +120,14 @@ class AnswerQuestionTests(SimpleTestCase):
         self.assertEqual(messages[1]["content"], f'The rider asks about this trip: "{QUESTION}"')
         self.assertIsNotNone(chat.call_args_list[0].kwargs["tools"])  # the trip agent's own tools
 
+    def test_on_the_way_the_model_is_told_the_rider_has_set_off(self):
+        # #261: asked while the card follows the bus.
+        with mock.patch("assistant.agent.openrouter.chat_message",
+                        side_effect=[LOOK_UP_BOTH, answers({"answer": "Leave by 8:40 AM."})]) as chat:
+            question.answer_question(TRIP, "Will I make it?", FakeData(), now=NOW, on_the_way=True)
+        self.assertEqual(chat.call_args_list[0].args[0][1]["content"],
+                         question.ON_THE_WAY + 'The rider asks about this trip: "Will I make it?"')
+
     def test_an_answer_with_a_made_up_bus_time_isnt_shown(self):
         with self.assertLogs("assistant.question", "WARNING") as logs, self.assertRaises(WrongTime):
             ask([LOOK_UP_BOTH, answers({"answer": "The bus comes at 8:57 AM, so yes."})])

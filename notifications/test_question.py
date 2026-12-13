@@ -133,6 +133,40 @@ class AskQuestionTests(Rider, TestCase):
         self.assertEqual(found, {ask.key(self.event): second})
         self.assertEqual(ask.questions_for(self.rider, []), {})
 
+    def test_asked_while_following_the_agent_is_asked_about_that_bus(self, network, plan_event):
+        # #261: the bus the card follows is 812, 6 minutes from Union Station (30); 900 comes after it.
+        follow = {"route_id": 1, "route": "Blue", "board_id": 30, "board": "Union Station", "bus_id": 812, "boarded": False}
+        record, _ = self.ask("Will I make it?")
+        record.follow = follow
+        record.save()
+        seen = {}
+
+        def agent(request, text, data, now, on_the_way=False):
+            seen.update(stop=(request.stop, request.stop_id, request.walking_minutes), on_the_way=on_the_way,
+                        official=data.official_minutes(request), following=data.following_minutes(request),
+                        predicted=data.predicted_minutes(request))
+            return "Yes: the bus reaches Union Station at 9:51 AM."
+
+        arrivals = [{"route_id": 1, "bus_id": 900, "bus_name": "900", "minutes": 18},
+                    {"route_id": 1, "bus_id": 812, "bus_name": "812", "minutes": 6},
+                    {"route_id": 2, "bus_id": 5, "bus_name": "5", "minutes": 1}]
+        with mock.patch.object(ask.downtowner, "etas", return_value=arrivals) as etas:
+            record = ask.answer_question(record.pk, now=ASKED, ask_ai=agent)
+        self.assertEqual(record.status, TripQuestion.ANSWERED)
+        self.assertEqual(seen, {"stop": ("Union Station", 30, 0), "on_the_way": True, "official": 6,
+                                "following": 18, "predicted": 6})
+        self.assertEqual(etas.call_count, 1)  # one read, so the tools agree
+        self.assertEqual(record.looked_up["official"], (ASKED + dt.timedelta(minutes=6)).isoformat())
+
+    def test_asked_while_following_but_on_the_bus_already_it_points_to_the_card(self, network, plan_event):
+        record, _ = self.ask("Will I make it?")
+        record.follow = {"route_id": 1, "route": "Blue", "board_id": 30, "board": "Union Station", "bus_id": 812,
+                         "boarded": True}
+        record.save()
+        record = self.answer_it(record, ReadsTheTimes())
+        self.assertEqual(record.reason, "you're on the bus: the card shows when you'll be there")
+        self.assertEqual(AgentAsk.objects.count(), 0)  # given back
+
     def test_the_real_agent_is_the_default(self, network, plan_event):
         record, _ = self.ask()
         with mock.patch.object(ask, "answer_own_question", return_value="Leave by 9:47 AM.") as agent, \
