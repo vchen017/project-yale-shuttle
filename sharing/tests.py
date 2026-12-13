@@ -83,6 +83,15 @@ class CreateTests(TestCase):
         self.assertRedirects(response, reverse("stops"), fetch_redirect_response=False)
         self.assertFalse(TripShare.objects.exists())
 
+    def test_an_off_site_referer_never_becomes_the_redirect(self, network):
+        network.side_effect = FeedUnavailable("down")
+        data = {"route_id": 1, "bus_id": 7, "board_stop_id": 10, "get_off_stop_id": 20}
+        response = self.client.post(reverse("share-create"), data, headers={"referer": "https://evil.example/trip/"})
+        self.assertRedirects(response, reverse("stops"), fetch_redirect_response=False)
+        # An absolute address on our own host is fine.
+        response = self.client.post(reverse("share-create"), data, headers={"referer": "http://testserver/stops/10/"})
+        self.assertEqual(response["Location"], "http://testserver/stops/10/")
+
 
 @mock.patch("sharing.views.downtowner.etas", return_value=ETAS)
 @mock.patch("sharing.views.downtowner.buses", side_effect=buses)
