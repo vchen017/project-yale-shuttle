@@ -1,12 +1,19 @@
+import datetime as dt
 import os
 
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from alerts.services import current_alerts, home_page_alerts
+from calendars import demo as calendar_demo
+from calendars import services as calendar_services
+from calendars.plans import match_building
+from notifications.ask import AHEAD
+from places.models import Place
 from transit.downtowner import FeedUnavailable
 from transit.network import network
 
@@ -15,8 +22,28 @@ def home(request):
     """The home page. Its service alerts start with the admins' own, plus any
     detour noticed in the last minute, all from the database and the
     detection cache; the page then fetches the full list from home_alerts, so
-    it never waits on the shuttle feed (#13, #55)."""
-    return render(request, "core/home.html", {"alerts": home_page_alerts(), "feed_ok": True})
+    it never waits on the shuttle feed (#13, #55). A logged-in rider with a
+    trip the AI can be asked about gets a way to it (#266)."""
+    return render(
+        request,
+        "core/home.html",
+        {"alerts": home_page_alerts(), "feed_ok": True, "ask_trip": _trip_to_ask_about(request.user, timezone.now())},
+    )
+
+
+def _trip_to_ask_about(user, now):
+    """The rider's next event the AI can be asked about now (#266), for the
+    home page to point to: in the next two hours (notifications.ask.AHEAD), at
+    a Yale building we know, with a Home to ride from. From the database only,
+    so the home page never waits on the feed: When to leave then says whether
+    it's a bus ride. None for anyone else."""
+    if not user.is_authenticated or not Place.objects.filter(user=user, is_home=True).exists():
+        return None
+    calendar_demo.reanchor(now)  # as When to leave does, so the demo rider's office hours are still ahead
+    for event in calendar_services.upcoming(user, now=now, hours=AHEAD / dt.timedelta(hours=1)):
+        if match_building(event.location):
+            return event
+    return None
 
 
 @require_safe

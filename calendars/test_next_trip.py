@@ -151,7 +151,9 @@ class NextTripTests(TestCase):
         for chip in ("Will I make it if I leave now?", "When's the bus after this one?", "How crowded is it?"):
             self.assertIn(chip, card)
         positions = [card.index(marker) for marker in ("data-next-trip-live", "data-trip-map", 'class="trip-ask"')]
-        self.assertEqual(positions, sorted(positions))  # under the live part and the map
+        self.assertEqual(positions, sorted(positions))  # under the live part and the map (a phone puts it first, in app.css)
+        # #266: the home page links here
+        self.assertLess(card.index('<div class="next-trip-ask" id="ask">'), card.index('class="trip-ask"'))
         self.assertNotIn("trip-ask", self.refreshed()["html"])  # so what they're typing survives a refresh
 
     def test_the_card_shows_the_rider_s_latest_question_and_its_answer(self):
@@ -205,6 +207,7 @@ class NextTripTests(TestCase):
         card = content[content.index("data-next-trip"):content.index('id="day-')]
         ask_from = shown_time(self.lecture.start - dt.timedelta(hours=2))
         self.assertIn(f"Ask the AI about this trip from {ask_from}", card)
+        self.assertIn('<div class="next-trip-ask" id="ask">', card)  # #266: the home page's link lands here too
         self.assertNotIn(f'action="{reverse("ask-question")}"', card)
 
     def test_crowding_and_a_detour_show_as_chips(self):
