@@ -5,15 +5,6 @@ from django.views.decorators.http import require_POST
 
 from . import services
 
-# Every host the site is served on, spelled out: Render gives each service its
-# fixed subdomain (settings.py reads RENDER_EXTERNAL_HOSTNAME, so these are the
-# same names ALLOWED_HOSTS ends up with), and Django's test client is
-# "testserver". A literal allow-list is also what static scanners can verify —
-# one built from environment variables they can't see, and CodeQL kept
-# reporting this redirect as open even after we switched to settings.
-# Anything aimed elsewhere lands on the stops map.
-BACK_HOSTS = {"testserver", "yale-shuttle.onrender.com", "yale-shuttle-staging.onrender.com"}
-
 
 @require_POST
 def choose(request):
@@ -21,7 +12,12 @@ def choose(request):
     (on=1) or off, remember it, and go back to the page it came from."""
     services.choose(request, request.POST.get("on") == "1")
     back = request.POST.get("next", "")
-    # The Host header is rider-controlled, so never trust it as the allow-list.
-    if not url_has_allowed_host_and_scheme(back, allowed_hosts=BACK_HOSTS, require_https=request.is_secure()):
+    # Only the page the rider is on: with no hosts allowed, Django's check
+    # passes exactly the relative "/..." paths the button's forms post
+    # (request.get_full_path), and sends anything with a host of its own to
+    # the stops map. This is also the shape of the check that CodeQL's
+    # url-redirection query recognizes — an allow-list built from settings or
+    # spelled out kept the alert open (#268, both forms tried).
+    if not url_has_allowed_host_and_scheme(back, allowed_hosts=None):
         back = reverse("stops")
     return redirect(back)
