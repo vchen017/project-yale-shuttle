@@ -52,7 +52,8 @@ Everything comes from environment variables; nothing secret goes in git.
 
 ## Pages
 
-- `/`: home; `/signup/`, `/login/`; `/admin/` for admins
+- `/`: home, with a link to ask the AI about a logged-in rider's next trip;
+  `/signup/`, `/login/`; `/admin/` for admins
 - `/stops/`: the next buses and the trip search; `/stops/<id>/` for one stop,
   `/trip/` for a trip
 - `/crowding/`: how busy each route is, from riders' reports
@@ -63,7 +64,8 @@ Everything comes from environment variables; nothing secret goes in git.
   and send themselves a test
 - `/when-to-leave/`: the next 24 hours as a calendar, with when to leave for
   each event, its steps from Home and a map of the trip; riders can ask the
-  trip agent about a trip in the next 2 hours
+  trip agent about a trip in the next 2 hours, or ask the AI their own
+  question about it
 - `/ecc1032`: the A/B test page, and `/ecc1032/stats` for its live results
   (`ecc1032` is the start of the SHA-1 hash of our team nickname, cold-flower)
 
