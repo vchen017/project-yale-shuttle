@@ -309,7 +309,13 @@ fills in the verdict the when-to-leave page shows
   `answer`. Before the card shows it, every clock time in it has to be within
   a minute of one the tools gave the model or one the rider wrote. Otherwise
   the card says "Couldn't answer: its answer named a time the live bus times
-  don't".
+  don't". A rider types a question or taps one of three ready ones ("Will I
+  make it if I leave now?", "When's the bus after this one?", "Is the bus
+  running late?"), about any trip in the next two hours
+  ([#260](https://github.com/vchen017/project-yale-shuttle/issues/260),
+  [#264](https://github.com/vchen017/project-yale-shuttle/issues/264)) or,
+  once it's past "Leave by", about the bus the card follows
+  ([#261](https://github.com/vchen017/project-yale-shuttle/issues/261)).
 - **Handling failure:** an answer that doesn't fit counts as "don't notify",
   since a missing alert is better than a wrong one. A rider who asked sees
   "Couldn't answer" with the reason instead of a "no" the model never gave.
@@ -319,7 +325,7 @@ fills in the verdict the when-to-leave page shows
     through every one of the 26 cases, both through the one-shot decision and
     through the agent, and every one becomes "don't notify" without crashing.
   - `assistant/test_agent.py` covers the rules held in code above.
-  - For typed questions, `assistant/test_question.py` has 13 tests, and the
+  - For typed questions, `assistant/test_question.py` has 15 tests, and the
     eval set has 7 typed-question cases (`evals.QUESTION_CASES`): when to
     leave, the rider's own time, the feed down, no prediction, the bus after,
     across midnight, and off topic. Through the agent with the model mocked,
@@ -340,9 +346,12 @@ fills in the verdict the when-to-leave page shows
   (`send_due`) and `notifications/ask.py`.
 - **See it working:** log in as the rider on
   [staging](https://yale-shuttle-staging.onrender.com/when-to-leave/) or
-  [production](https://yale-shuttle.onrender.com/when-to-leave/). On When to
-  leave, "Ask the AI trip agent" shows the decision, and the box under the
-  next trip's map takes a typed question.
+  [production](https://yale-shuttle.onrender.com/when-to-leave/). The home
+  page's AI strip leads to the next trip
+  ([#266](https://github.com/vchen017/project-yale-shuttle/issues/266)). On
+  When to leave, "Ask the AI trip agent" shows the decision, and the box on
+  the next trip card (above the map on a phone) takes a typed or one-tap
+  question.
 
 ## Testing strategy
 
