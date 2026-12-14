@@ -235,6 +235,10 @@ class StepFreeFilterTests(TestCase):
     def test_the_button_only_goes_back_to_our_own_pages(self, urlopen, predict):
         response = self.turn(True, "https://evil.example.com/")
         self.assertRedirects(response, reverse("stops"), fetch_redirect_response=False)
+        # A protocol-relative address and a lookalike host are off-site too.
+        for off_site in ("//evil.example.com/stops/10/", "https://testserver.evil.example.com/"):
+            response = self.turn(True, off_site)
+            self.assertRedirects(response, reverse("stops"), fetch_redirect_response=False)
 
     def test_the_button_needs_a_post(self, urlopen, predict):
         self.assertEqual(self.client.get(reverse("step_free"), {"on": "1"}).status_code, 405)
