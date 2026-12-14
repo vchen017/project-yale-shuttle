@@ -128,9 +128,10 @@ class StepFreeFilterTests(TestCase):
         response = self.turn(True, "https://evil.example/stops/10/")
 
         self.assertRedirects(response, reverse("stops"), fetch_redirect_response=False)
-        # An absolute address on our own host is fine.
+        # An absolute address counts as off-site too, even on our own host:
+        # the button's forms only ever post the page's own path.
         response = self.turn(False, "http://testserver/stops/10/")
-        self.assertEqual(response["Location"], "http://testserver/stops/10/")
+        self.assertEqual(response["Location"], reverse("stops"))
 
     def test_without_an_account_it_lasts_the_browser_session(self, urlopen, predict):
         urlopen.side_effect = feed(etas=ETAS)
