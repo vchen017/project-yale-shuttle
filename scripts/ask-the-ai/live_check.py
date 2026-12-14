@@ -2,11 +2,14 @@
 
 Runs the whole path (ask_question, then answer_question: planning the trip, the agent's tools on the
 live feed, the check against live times, saving the answer) with only the model scripted, so OpenRouter
-is never called and no key is needed. It asks three questions about a lecture 45 minutes from now at
+is never called and no key is needed. It asks four questions about a lecture 45 minutes from now at
 Watson Center, from a Home by Union Station:
 
   - "When should I leave?", answered with the times the tools gave: it should be saved;
-  - "Is the bus on time?", answered with a bus 7 minutes after the real one: it should be refused;
+  - "Is the bus running late?" (a one-tap question, #264), answered with the feed's arrival against
+    our prediction: it should be saved;
+  - "Is the bus running late?" again, answered with a bus 7 minutes after the real one: it should be
+    refused;
   - "If I leave at <2 minutes before the time to leave>, will I make it?", answered with the rider's
     own time and when they'd reach the stop: it should be saved.
 
@@ -88,6 +91,16 @@ def made_up(results):
     return f"The bus comes at {clock(later.isoformat())}."
 
 
+def running_late(results):
+    official, ours = results[1], results[2]
+    if official.get("available") and ours.get("available"):
+        return f"The Downtowner says {clock(official['arrival'])}, and we predict {clock(ours['arrival'])}."
+    best = ours if ours.get("available") else official
+    if not best.get("available"):
+        return "There's no bus time to go by right now."
+    return f"It's due {clock(best['arrival'])}."
+
+
 def with_the_rider_s_time(results):
     trip, best = results[0], (results[2] if results[2].get("available") else results[1])
     leave = dt.datetime.fromisoformat(best["leave_for_the_stop_by"])
@@ -116,7 +129,8 @@ def run(label, text, say):
 
 run("honest", "When should I leave?", honest)
 print(f"  the feed said: {found.get('official')}\n  ours said: {found.get('ours')}")
-run("made-up time", "Is the bus on time?", made_up)
+run("running late", "Is the bus running late?", running_late)
+run("made-up time", "Is the bus running late?", made_up)
 best = found["ours"] if found.get("ours", {}).get("available") else found.get("official", {})
 if best.get("available"):
     mine = clock((dt.datetime.fromisoformat(best["leave_for_the_stop_by"]) - dt.timedelta(minutes=2)).isoformat())
