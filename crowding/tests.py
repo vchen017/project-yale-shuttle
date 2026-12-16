@@ -242,7 +242,8 @@ class CrowdingPageTests(ReportsMixin, TestCase):
         self.assertContains(self.client.get(reverse("stops")), link, count=1)
         home = self.client.get("/")
         self.assertNotContains(home, link)
-        self.assertContains(home, f'<a href="{reverse("when-to-leave")}">When to leave</a>', html=True)
+        # When to leave is the home page's first tile of what we add (#274)
+        self.assertContains(home, f'<a class="add-tile" href="{reverse("when-to-leave")}">')
 
 
 @mock.patch("django.utils.timezone.now", return_value=NOW)
