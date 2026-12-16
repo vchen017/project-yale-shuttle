@@ -1,0 +1,30 @@
+{# What Yale Shuttle adds to the official shuttle app (#274). Both read the same live feed, so it says only what we #}
+{# add on top. Visitors see it under the headline; logged-in riders at the foot of the home page. Styles: app.css #}
+{# "What we add" #}
+<section class="mb-4" aria-labelledby="add-title">
+  <h2 class="h4 mb-1" id="add-title">What we add to the official shuttle app</h2>
+  <p class="text-body-secondary mb-3">The same live buses, plus:</p>
+  <div class="add-tiles">
+    <a class="add-tile" href="{% url 'when-to-leave' %}">
+      <span class="add-icon" aria-hidden="true"><i class="bi bi-alarm"></i></span>
+      <span class="add-head"><span class="add-title">When to leave</span></span>
+      <span class="add-line">For each event in your calendar, door to door, with a nudge when it's time.</span>
+    </a>
+    <a class="add-tile" href="{% url 'stops' %}">
+      <span class="add-icon" aria-hidden="true"><i class="bi bi-graph-up-arrow"></i></span>
+      <span class="add-head"><span class="add-title">Our own prediction</span><span class="add-stat" title="On recorded buses, riders who left when we said">92% made their bus</span></span>
+      <span class="add-line">Next to the official countdown, checked every night against the real buses.</span>
+    </a>
+    <a class="add-tile" href="{% url 'when-to-leave' %}#ask">
+      <span class="add-icon is-ai" aria-hidden="true"><i class="bi bi-stars"></i></span>
+      <span class="add-head"><span class="add-title">Ask the AI</span></span>
+      <span class="add-line">About your trip, from the live bus times, with every time it gives checked.</span>
+    </a>
+    <a class="add-tile" href="#stops">
+      <span class="add-icon" aria-hidden="true"><i class="bi bi-signpost-split"></i></span>
+      <span class="add-head"><span class="add-title">What the feed misses</span></span>
+      <span class="add-line">Moved and missing stops, and detours when a bus leaves its usual path.</span>
+    </a>
+  </div>
+  <p class="small text-body-secondary mt-3 mb-0"><a href="{% url 'calendar' %}">Connect your calendar</a> and <a href="{% url 'notifications' %}">turn on notifications</a> for the nudge. Missed a bus? <a href="{% url 'reliability' %}">Tell us</a>: it shows where the official times fall short.</p>
+</section>

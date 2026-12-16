@@ -97,10 +97,25 @@
 .hero h1 { color: var(--ys-blue); }
 .hero .lead { max-width: 40rem; color: var(--bs-secondary-color); }
 .hero h1, .hero .lead { text-wrap: balance; }
-/* The home page's "What you can do": plain columns, each under a blue rule */
-.features > div { padding-top: 0.75rem; border-top: 2px solid var(--ys-blue); }
-.features h3 a { color: var(--ys-blue); text-decoration: none; }
-.features h3 a:hover { text-decoration: underline; }
+/* What we add to the official shuttle app (#274): four tiles in a row, two on a tablet; on a phone, one per row,
+   the icon beside the words */
+.add-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
+.add-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0.9rem 1rem; border-radius: 1rem; background: #fff; border: 1px solid var(--bs-border-color); color: inherit; text-decoration: none; }
+.add-tile:hover, .add-tile:focus-visible { border-color: var(--ys-blue); box-shadow: 0 2px 8px rgba(0, 53, 107, 0.12); color: inherit; }
+.add-icon { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: var(--bs-primary-bg-subtle); color: var(--ys-blue); font-size: 1.15rem; }
+.add-icon.is-ai { background: var(--ys-blue); color: #fff; }
+.add-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.add-title { font-weight: 700; color: var(--ys-blue); }
+.add-line { font-size: 0.9rem; color: var(--bs-secondary-color); }
+.add-stat { padding: 0.05rem 0.6rem; border-radius: 999px; background: #e3f2e7; color: #1d6b35; font-size: 0.85rem; font-weight: 700; }
+@media (max-width: 991.98px) { .add-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 575.98px) {
+  .add-tiles { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+  .add-tile { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); column-gap: 0.75rem; row-gap: 0.15rem; padding: 0.75rem 0.9rem; }
+  .add-tile > .add-icon { grid-row: 1 / span 2; }
+  .add-line { font-size: 0.875rem; }
+  .add-tile > :not(.add-icon) { grid-column: 2; justify-self: start; }
+}
 
 /* The nav's link to the page you're on */
 .navbar .nav-link.active { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.45em; }
