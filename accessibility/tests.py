@@ -132,6 +132,9 @@ class StepFreeFilterTests(TestCase):
         # the button's forms only ever post the page's own path.
         response = self.turn(False, "http://testserver/stops/10/")
         self.assertEqual(response["Location"], reverse("stops"))
+        # And a protocol-relative one, which a browser would read as https://evil.example.
+        response = self.turn(True, "//evil.example/stops/10/")
+        self.assertEqual(response["Location"], reverse("stops"))
 
     def test_without_an_account_it_lasts_the_browser_session(self, urlopen, predict):
         urlopen.side_effect = feed(etas=ETAS)
