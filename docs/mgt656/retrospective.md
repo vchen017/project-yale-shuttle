@@ -1,7 +1,5 @@
 # Retrospective
 
-*Draft as of Dec 2 — the team edits this before the Dec 18 submission.*
-
 ## What went well
 
 We shipped a working rider app — predictions, crowding, alerts, calendars,
@@ -23,7 +21,12 @@ mocked-green bugs (#135, #129, #132, #137) was caught only by replaying real
 data. Merge earlier in the day near deadlines — twice we pushed the promote
 into the evening, and one promote raced CI and failed for a 46-second reason.
 And give scheduled jobs the database-budget rule (touch hourly, at most) before
-the first job lands, not after the free tier nearly paid for it.
+the first job lands, not after the free tier nearly paid for it. Last, say early
+what we add over the official Yale shuttle app, where riders see it: the same
+live buses, plus when to leave for each event, our own predictions checked
+every night, an AI whose times are checked against the live data, and the stops
+and detours the feed misses. Our home page only said that in the final week
+(#274).
 
 ## How working with AI agents changed
 
